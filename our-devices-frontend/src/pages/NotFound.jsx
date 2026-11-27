@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 
 export default function NotFound() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#080e1a] px-4 text-slate-100">
+    <main className="flex min-h-dvh items-center justify-center bg-[#080e1a] px-4 text-slate-100">
       <div className="max-w-md text-center">
         <p className="text-sm font-semibold uppercase tracking-[0.25em] text-blue-300">Error 404</p>
         <h1 className="mt-3 text-3xl font-bold text-white">Página no encontrada</h1>

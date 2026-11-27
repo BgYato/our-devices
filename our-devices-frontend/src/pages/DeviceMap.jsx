@@ -121,7 +121,7 @@ function DeviceMap() {
           >
             ← Volver al centro de dispositivos
           </Link>
-          <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
+          <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
             Mapa de dispositivos
           </p>
           <h1 className="mt-1 text-2xl font-bold text-white">
@@ -132,7 +132,7 @@ function DeviceMap() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-400">
             {locatedDevices.length} de {devices.length} con ubicación
           </p>
           <button
@@ -155,7 +155,7 @@ function DeviceMap() {
         </p>
       ) : null}
 
-      <section className="grid gap-3 lg:h-[calc(100vh-210px)] lg:min-h-[480px] lg:grid-cols-[minmax(0,1fr)_320px]">
+      <section className="grid gap-3 lg:h-[calc(100dvh-210px)] lg:min-h-[480px] lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="relative isolate min-h-[55vh] overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 lg:min-h-0">
           {loading && devices.length === 0 ? (
             <div className="absolute inset-0 z-[1000] flex items-center justify-center bg-slate-900 text-sm text-slate-400">
@@ -220,14 +220,14 @@ function DeviceMap() {
 
         <aside className="max-h-[42vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-4 lg:max-h-none">
           <h2 className="text-sm font-semibold text-white">Dispositivos</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">
+          <p className="mt-1 text-xs leading-5 text-slate-400">
             Las ubicaciones corresponden al último reporte recibido; pueden
             quedar desactualizadas si el dispositivo está desconectado.
           </p>
 
           {locatedDevices.length ? (
             <section className="mt-5">
-              <h3 className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+              <h3 className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
                 <span>Con ubicación</span>
                 <span>{locatedDevices.length}</span>
               </h3>
@@ -254,7 +254,7 @@ function DeviceMap() {
                         }`}
                       />
                     </span>
-                    <span className="mt-1 block text-xs text-slate-500">
+                    <span className="mt-1 block text-xs text-slate-400">
                       Último reporte:{" "}
                       {formatDate(device.telemetry?.locationCapturedAt)}
                     </span>
@@ -266,7 +266,7 @@ function DeviceMap() {
 
           {unlocatedDevices.length ? (
             <section className="mt-5">
-              <h3 className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <h3 className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 <span>Sin ubicación compartida</span>
                 <span>{unlocatedDevices.length}</span>
               </h3>
@@ -280,7 +280,7 @@ function DeviceMap() {
                     <span className="block truncate text-sm font-medium text-slate-300">
                       {getDeviceName(device)}
                     </span>
-                    <span className="mt-1 block text-xs text-slate-500">
+                    <span className="mt-1 block text-xs text-slate-400">
                       Aún no ha compartido una ubicación.
                     </span>
                   </Link>
@@ -295,7 +295,7 @@ function DeviceMap() {
             </p>
           ) : null}
 
-          <p className="mt-5 border-t border-slate-800 pt-3 text-[10px] leading-4 text-slate-500">
+          <p className="mt-5 border-t border-slate-800 pt-3 text-[11px] leading-4 text-slate-400">
             Mapa © OpenStreetMap contributors. Solo se muestran ubicaciones
             compartidas con consentimiento desde los dispositivos.
           </p>

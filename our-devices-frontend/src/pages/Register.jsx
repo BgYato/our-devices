@@ -52,21 +52,27 @@ function Register() {
   };
 
   const inputClass =
-    "mt-1 w-full rounded-lg border border-gray-700 bg-gray-900 px-4 py-2 text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500";
+    "mt-1 w-full rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-2 text-slate-100 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-500/40";
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-900 via-blue-950 to-gray-900 px-4 py-8">
-      <section className="w-full max-w-lg rounded-2xl border border-gray-700 bg-gray-800/90 p-8 shadow-2xl">
-        <h1 className="mb-2 text-center text-3xl font-bold text-blue-400">
+    <main className="flex min-h-dvh items-center justify-center bg-[#080e1a] bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.18),transparent_60%)] text-slate-100 px-4 py-8">
+      <section className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-400 to-cyan-500 text-base font-black text-slate-950"
+        >
+          OD
+        </div>
+        <h1 className="mb-2 text-center text-3xl font-bold text-white">
           Crear cuenta
         </h1>
-        <p className="mb-6 text-center text-sm text-gray-300">
+        <p className="mb-6 text-center text-sm text-slate-300">
           Regístrate para empezar a gestionar tus dispositivos.
         </p>
 
         <form className="space-y-4" onSubmit={handleSubmit}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium text-gray-300">
+            <label className="text-sm font-medium text-slate-300">
               Nombre
               <input
                 className={inputClass}
@@ -78,7 +84,7 @@ function Register() {
                 required
               />
             </label>
-            <label className="text-sm font-medium text-gray-300">
+            <label className="text-sm font-medium text-slate-300">
               Apellido
               <input
                 className={inputClass}
@@ -91,7 +97,7 @@ function Register() {
               />
             </label>
           </div>
-          <label className="block text-sm font-medium text-gray-300">
+          <label className="block text-sm font-medium text-slate-300">
             Nombre de usuario
             <input
               className={inputClass}
@@ -106,7 +112,7 @@ function Register() {
               required
             />
           </label>
-          <label className="block text-sm font-medium text-gray-300">
+          <label className="block text-sm font-medium text-slate-300">
             Correo electrónico
             <input
               className={inputClass}
@@ -119,7 +125,7 @@ function Register() {
               required
             />
           </label>
-          <label className="block text-sm font-medium text-gray-300">
+          <label className="block text-sm font-medium text-slate-300">
             Contraseña
             <input
               className={inputClass}
@@ -133,7 +139,7 @@ function Register() {
               required
             />
           </label>
-          <label className="block text-sm font-medium text-gray-300">
+          <label className="block text-sm font-medium text-slate-300">
             Confirmar contraseña
             <input
               className={inputClass}
@@ -159,7 +165,7 @@ function Register() {
           </LoadingButton>
         </form>
 
-        <p className="mt-6 text-center text-sm text-gray-300">
+        <p className="mt-6 text-center text-sm text-slate-300">
           ¿Ya tienes cuenta?{" "}
           <Link className="font-semibold text-blue-300 hover:text-blue-200" to="/login">
             Inicia sesión

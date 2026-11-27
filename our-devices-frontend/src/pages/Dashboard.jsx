@@ -160,7 +160,7 @@ function Dashboard() {
           >
             <span className={`h-2.5 w-2.5 rounded-full ${stat.dot}`} />
             <div>
-              <p className="text-xs font-medium text-slate-500">{stat.label}</p>
+              <p className="text-xs font-medium text-slate-400">{stat.label}</p>
               <p className={`mt-1 text-2xl font-semibold tabular-nums ${stat.accent}`}>
                 {stat.value}
               </p>

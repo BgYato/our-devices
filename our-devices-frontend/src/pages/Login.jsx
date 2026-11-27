@@ -29,11 +29,18 @@ function Login() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-900 via-blue-950 to-gray-900 px-4 py-8">
-      <section className="w-full max-w-sm rounded-2xl border border-gray-700 bg-gray-800/90 p-6 shadow-2xl backdrop-blur-md sm:p-8">
-        <h1 className="text-3xl font-bold text-center text-blue-400 mb-8">
-          Our Devices
-        </h1>
+    <main className="flex min-h-dvh items-center justify-center bg-[#080e1a] bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.18),transparent_60%)] text-slate-100 px-4 py-8">
+      <section className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl backdrop-blur-md sm:p-8">
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-400 to-cyan-500 text-base font-black text-slate-950"
+        >
+          OD
+        </div>
+        <h1 className="text-center text-3xl font-bold text-white">Our Devices</h1>
+        <p className="mb-8 mt-2 text-center text-sm text-slate-400">
+          Inicia sesión para ver tus dispositivos.
+        </p>
 
         {sessionExpired && (
           <p
@@ -46,7 +53,7 @@ function Login() {
 
         <form className="space-y-6" onSubmit={handleSubmit}>
           <div>
-            <label htmlFor="login-identifier" className="block text-sm font-medium text-gray-300">
+            <label htmlFor="login-identifier" className="block text-sm font-medium text-slate-300">
               Correo electrónico o nombre de usuario
             </label>
             <input
@@ -60,12 +67,12 @@ function Login() {
               placeholder="usuario@dominio.com"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              className="mt-1 w-full px-4 py-2 bg-gray-900 text-gray-100 border border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              className="mt-1 w-full px-4 py-2 bg-slate-950/60 text-slate-100 border border-slate-800 rounded-lg outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-500/40"
             />
           </div>
 
           <div>
-            <label htmlFor="login-password" className="block text-sm font-medium text-gray-300">
+            <label htmlFor="login-password" className="block text-sm font-medium text-slate-300">
               Contraseña
             </label>
             <input
@@ -77,7 +84,7 @@ function Login() {
               placeholder="********"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full px-4 py-2 bg-gray-900 text-gray-100 border border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              className="mt-1 w-full px-4 py-2 bg-slate-950/60 text-slate-100 border border-slate-800 rounded-lg outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-500/40"
             />
           </div>
 
@@ -85,7 +92,7 @@ function Login() {
             Iniciar sesión
           </LoadingButton>
         </form>
-        <p className="mt-6 text-center text-sm text-gray-300">
+        <p className="mt-6 text-center text-sm text-slate-300">
           ¿No tienes una cuenta?{" "}
           <Link className="font-semibold text-blue-300 hover:text-blue-200" to="/register">
             Regístrate

@@ -25,7 +25,7 @@ function Info({ label, value }) {
   if (!hasInfoValue(value)) return null;
   return (
     <div className="min-w-0 border-b border-slate-800/80 py-2.5 last:border-0">
-      <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</dt>
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{label}</dt>
       <dd className="mt-1 break-words text-sm text-slate-200">{value}</dd>
     </div>
   );
@@ -58,7 +58,7 @@ function DeviceList({ title, devices, selectedId, onSelect, online }) {
               <span className="block truncate text-sm font-medium text-slate-100">
                 {getDeviceName(device)}
               </span>
-              <span className="mt-1 block truncate text-xs text-slate-500">
+              <span className="mt-1 block truncate text-xs text-slate-400">
                 {getDeviceType(device)} ·{" "}
                 {device.telemetry?.latitude != null ? "Ubicación disponible" : "Sin ubicación"}
               </span>
@@ -66,7 +66,7 @@ function DeviceList({ title, devices, selectedId, onSelect, online }) {
           ))}
         </div>
       ) : (
-        <p className="px-1 py-2 text-xs text-slate-500">Sin dispositivos</p>
+        <p className="px-1 py-2 text-xs text-slate-400">Sin dispositivos</p>
       )}
     </section>
   );
@@ -189,7 +189,7 @@ export default function DeviceLocation() {
     hasInfoValue(formatDate(telemetry?.locationCapturedAt));
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-65px)] w-full max-w-[1900px] flex-col px-3 py-4 sm:px-5 lg:px-6">
+    <main className="mx-auto flex min-h-[calc(100dvh-65px)] w-full max-w-[1900px] flex-col px-3 py-4 sm:px-5 lg:px-6">
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link
@@ -198,7 +198,7 @@ export default function DeviceLocation() {
           >
             ← Volver al panel
           </Link>
-          <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
+          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
             Centro de dispositivos
           </p>
           <h1 className="mt-1 text-xl font-bold text-white sm:text-2xl">
@@ -221,11 +221,11 @@ export default function DeviceLocation() {
         </p>
       ) : null}
 
-      <section className="grid flex-1 gap-3 lg:h-[calc(100vh-190px)] lg:min-h-0 lg:flex-none lg:grid-cols-[250px_minmax(0,1fr)_320px]">
-        <aside className="min-h-0 max-h-[36vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-3 lg:max-h-none">
+      <section className="grid flex-1 gap-3 lg:h-[calc(100dvh-190px)] lg:min-h-0 lg:flex-none lg:grid-cols-[250px_minmax(0,1fr)_320px]">
+        <aside className="order-last min-h-0 max-h-[36vh] overflow-y-auto rounded-2xl lg:order-none border border-slate-800 bg-slate-900/80 p-3 lg:max-h-none">
           <div className="mb-4 px-1">
             <h2 className="text-sm font-semibold text-white">Dispositivos</h2>
-            <p className="mt-1 text-xs text-slate-500">Selecciona un equipo para ver su estado.</p>
+            <p className="mt-1 text-xs text-slate-400">Selecciona un equipo para ver su estado.</p>
           </div>
           {loading && devices.length === 0 ? (
             <p className="px-1 text-sm text-slate-400">Cargando dispositivos...</p>
@@ -255,7 +255,7 @@ export default function DeviceLocation() {
           <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-slate-100">Ubicación</p>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-400">
                 {hasLocation
                   ? `Último reporte: ${formatDate(telemetry.locationCapturedAt)}`
                   : "Mapa del dispositivo seleccionado"}
@@ -313,27 +313,27 @@ export default function DeviceLocation() {
           ) : null}
         </section>
 
-        <aside className="min-h-0 max-h-[52vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-4 lg:max-h-none">
+        <aside className="min-h-0 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 lg:overflow-y-auto">
           {device ? (
             <>
               <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
                 <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     {getDeviceType(device)}
                   </p>
                   <h2 className="mt-1 truncate text-base font-semibold text-white">{displayName}</h2>
                 </div>
-                <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${
+                <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold ${
                   isOnline(device)
                     ? "bg-emerald-400/10 text-emerald-300"
                     : "bg-slate-800 text-slate-400"
                 }`}>
-                  {isOnline(device) ? "En línea" : "Offline"}
+                  {isOnline(device) ? "En línea" : "Desconectado"}
                 </span>
               </div>
 
               <section className="mt-4">
-                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">
                   Identificación
                 </h3>
                 <dl className="mt-1">
@@ -350,7 +350,7 @@ export default function DeviceLocation() {
               </section>
 
               {resourcesInfoAvailable ? <section className="mt-4">
-                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">
                   Estado y recursos
                 </h3>
                 <dl className="mt-1">
@@ -391,11 +391,11 @@ export default function DeviceLocation() {
               </section> : null}
 
               {specsLoading || specsError || hardwareInfoAvailable ? <section className="mt-4">
-                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">
                   Hardware
                 </h3>
                 {specsLoading ? (
-                  <p className="py-2 text-xs text-slate-500">Cargando especificaciones...</p>
+                  <p className="py-2 text-xs text-slate-400">Cargando especificaciones...</p>
                 ) : specsError ? (
                   <p role="alert" className="py-2 text-xs text-amber-300">{specsError}</p>
                 ) : (
@@ -411,7 +411,7 @@ export default function DeviceLocation() {
               </section> : null}
 
               {locationInfoAvailable ? <section className="mt-4 border-t border-slate-800 pt-3">
-                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">
                   Ubicación compartida
                 </h3>
                 <dl className="mt-1">
@@ -432,7 +432,7 @@ export default function DeviceLocation() {
                     value={formatDate(telemetry?.locationCapturedAt)}
                   />
                 </dl>
-                <p className="mt-3 text-[10px] leading-4 text-slate-500">
+                <p className="mt-3 text-[11px] leading-4 text-slate-400">
                   La ubicación se comparte solo con el permiso y consentimiento del usuario.
                   Mapa © OpenStreetMap contributors.
                 </p>
