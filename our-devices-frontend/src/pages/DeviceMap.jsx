@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from "react-leaflet";
+import { CircleMarker, MapContainer, Popup, useMap } from "react-leaflet";
 import { Link } from "react-router-dom";
 import "leaflet/dist/leaflet.css";
+import OsmTileLayer from "../components/map/OsmTileLayer";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDevices } from "../service/deviceService";
 import { formatDateTime, getDeviceName, getLocation, isOnline, sortDevices } from "../utils/device";
@@ -10,42 +11,47 @@ function formatDate(value) {
   return formatDateTime(value, "Hora no disponible");
 }
 
-function MapController({ devices, selectedDeviceId }) {
+/**
+ * Encuadra los dispositivos una sola vez (cuando llegan los primeros con ubicación) y
+ * vuela al dispositivo solo cuando el usuario lo elige. Las consultas periódicas no
+ * tocan el mapa, así no se pierde el zoom ni el desplazamiento del usuario.
+ */
+function MapController({ devices, focusRequest }) {
   const map = useMap();
+  const hasFramedDevices = useRef(false);
+  const devicesRef = useRef(devices);
 
   useEffect(() => {
+    devicesRef.current = devices;
+  }, [devices]);
+
+  useEffect(() => {
+    if (hasFramedDevices.current) return;
+    const locations = devices.map(getLocation).filter(Boolean);
+    if (!locations.length) return;
+
+    hasFramedDevices.current = true;
     map.invalidateSize();
-    const locatedDevices = devices
-      .map((device) => ({ device, location: getLocation(device) }))
-      .filter((entry) => entry.location);
-
-    if (selectedDeviceId) {
-      const selected = locatedDevices.find(
-        (entry) => entry.device.id === selectedDeviceId,
-      );
-      if (selected) {
-        map.flyTo(
-          [selected.location.latitude, selected.location.longitude],
-          Math.max(map.getZoom(), 12),
-          { duration: 0.6 },
-        );
-        return;
-      }
-    }
-
-    if (locatedDevices.length === 1) {
-      const [{ location }] = locatedDevices;
-      map.setView([location.latitude, location.longitude], 12);
-    } else if (locatedDevices.length > 1) {
+    if (locations.length === 1) {
+      map.setView([locations[0].latitude, locations[0].longitude], 12);
+    } else {
       map.fitBounds(
-        locatedDevices.map(({ location }) => [
-          location.latitude,
-          location.longitude,
-        ]),
+        locations.map(({ latitude, longitude }) => [latitude, longitude]),
         { padding: [40, 40], maxZoom: 12 },
       );
     }
-  }, [devices, map, selectedDeviceId]);
+  }, [devices, map]);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const device = devicesRef.current.find((entry) => entry.id === focusRequest.id);
+    const location = device && getLocation(device);
+    if (location) {
+      map.flyTo([location.latitude, location.longitude], Math.max(map.getZoom(), 12), {
+        duration: 0.6,
+      });
+    }
+  }, [focusRequest, map]);
 
   return null;
 }
@@ -55,7 +61,10 @@ function DeviceMap() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [selectedDeviceId, setSelectedDeviceId] = useState(null);
+  // Cada elección crea un objeto nuevo para que volver a elegir el mismo equipo lo recentre.
+  const [focusRequest, setFocusRequest] = useState(null);
+  const selectedDeviceId = focusRequest?.id ?? null;
+  const selectDevice = (id) => setFocusRequest({ id });
   const requestInFlight = useRef(false);
   const mounted = useRef(false);
 
@@ -147,7 +156,7 @@ function DeviceMap() {
       ) : null}
 
       <section className="grid gap-3 lg:h-[calc(100vh-210px)] lg:min-h-[480px] lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="relative min-h-[55vh] overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 lg:min-h-0">
+        <div className="relative isolate min-h-[55vh] overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 lg:min-h-0">
           {loading && devices.length === 0 ? (
             <div className="absolute inset-0 z-[1000] flex items-center justify-center bg-slate-900 text-sm text-slate-400">
               Cargando dispositivos...
@@ -159,13 +168,10 @@ function DeviceMap() {
             scrollWheelZoom
             className="h-full min-h-[55vh] w-full lg:min-h-0"
           >
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
+            <OsmTileLayer />
             <MapController
               devices={devices}
-              selectedDeviceId={selectedDeviceId}
+              focusRequest={focusRequest}
             />
             {locatedDevices.map((device) => {
               const location = getLocation(device);
@@ -182,7 +188,7 @@ function DeviceMap() {
                     weight: 2,
                   }}
                   eventHandlers={{
-                    click: () => setSelectedDeviceId(device.id),
+                    click: () => selectDevice(device.id),
                   }}
                 >
                   <Popup>
@@ -230,7 +236,7 @@ function DeviceMap() {
                   <button
                     key={device.id}
                     type="button"
-                    onClick={() => setSelectedDeviceId(device.id)}
+                    onClick={() => selectDevice(device.id)}
                     aria-current={selectedDeviceId === device.id ? "true" : undefined}
                     className={`w-full rounded-xl border px-3 py-3 text-left transition ${
                       selectedDeviceId === device.id

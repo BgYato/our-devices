@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import DeviceLocationMap from "../components/map/DeviceLocationMap";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
 import {
@@ -12,20 +13,6 @@ import {
   isOnline,
   sortDevices,
 } from "../utils/device";
-
-function getMapUrl(latitude, longitude, accuracyMeters) {
-  const radiusMeters = Math.max(800, (accuracyMeters || 500) * 1.5);
-  const latitudeOffset = radiusMeters / 111_000;
-  const longitudeOffset =
-    radiusMeters / (111_000 * Math.max(Math.cos((latitude * Math.PI) / 180), 0.01));
-  const bounds = [
-    longitude - longitudeOffset,
-    latitude - latitudeOffset,
-    longitude + longitudeOffset,
-    latitude + latitudeOffset,
-  ].join(",");
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${bounds}&layer=mapnik&marker=${latitude}%2C${longitude}`;
-}
 
 function hasInfoValue(value) {
   if (value === null || value === undefined || String(value).trim() === "") return false;
@@ -170,13 +157,6 @@ export default function DeviceLocation() {
   const locationIsStale =
     telemetry?.locationCapturedAt &&
     Date.now() - new Date(telemetry.locationCapturedAt).getTime() > 5 * 60 * 1000;
-  const mapUrl = hasLocation
-    ? getMapUrl(
-        telemetry.latitude,
-        telemetry.longitude,
-        telemetry.locationAccuracyMeters,
-      )
-    : null;
   const displayName = device ? getDeviceName(device) : "Dispositivo";
   const sortedDevices = sortDevices(devices);
   const onlineDevices = sortedDevices.filter(isOnline);
@@ -292,15 +272,20 @@ export default function DeviceLocation() {
               </a>
             ) : null}
           </div>
-          {mapUrl ? (
-            <iframe
-              key={mapUrl}
-              title={`Mapa interactivo de ${displayName}`}
-              src={mapUrl}
-              className="min-h-[44vh] w-full flex-1 border-0 lg:min-h-0"
-              loading="lazy"
-              allowFullScreen
-            />
+          {hasLocation ? (
+            <div
+              role="region"
+              aria-label={`Mapa de ${displayName}`}
+              className="relative isolate min-h-[44vh] flex-1 lg:min-h-0"
+            >
+              <DeviceLocationMap
+                key={device.id}
+                latitude={telemetry.latitude}
+                longitude={telemetry.longitude}
+                accuracyMeters={telemetry.locationAccuracyMeters}
+                online={isOnline(device)}
+              />
+            </div>
           ) : (
             <div className="flex flex-1 items-center justify-center p-8 text-center">
               <div className="max-w-sm">
