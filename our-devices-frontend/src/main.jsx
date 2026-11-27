@@ -1,4 +1,4 @@
-import { StrictMode, lazy } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import NavigationBridge from "./components/NavigationBridge.jsx";
@@ -11,36 +11,40 @@ import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
 import NotFound from "./pages/NotFound.jsx";
 import { ToastProvider } from "./context/ToastContext.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import lazyWithReload from "./utils/lazyWithReload.js";
 
 // Las páginas con mapa cargan Leaflet: se descargan solo cuando se visitan.
-const DeviceMap = lazy(() => import("./pages/DeviceMap.jsx"));
-const DeviceLocation = lazy(() => import("./pages/DeviceLocation.jsx"));
+const DeviceMap = lazyWithReload(() => import("./pages/DeviceMap.jsx"));
+const DeviceLocation = lazyWithReload(() => import("./pages/DeviceLocation.jsx"));
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <ToastProvider>
-      <BrowserRouter>
-        <NavigationBridge />
-        <Routes>
-          {/* Sin sesión, ProtectedRoute lleva al login */}
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+    <ErrorBoundary>
+      <ToastProvider>
+        <BrowserRouter>
+          <NavigationBridge />
+          <Routes>
+            {/* Sin sesión, ProtectedRoute lleva al login */}
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
-          <Route element={<PublicOnlyRoute />}>
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-          </Route>
-
-          <Route element={<ProtectedRoute />}>
-            <Route element={<AppShell />}>
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/dashboard/map" element={<DeviceMap />} />
-              <Route path="/dashboard/devices/:deviceId/location" element={<DeviceLocation />} />
+            <Route element={<PublicOnlyRoute />}>
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
             </Route>
-          </Route>
 
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
-    </ToastProvider>
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppShell />}>
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/dashboard/map" element={<DeviceMap />} />
+                <Route path="/dashboard/devices/:deviceId/location" element={<DeviceLocation />} />
+              </Route>
+            </Route>
+
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
+    </ErrorBoundary>
   </StrictMode>
 );
