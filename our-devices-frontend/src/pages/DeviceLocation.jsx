@@ -4,6 +4,16 @@ import Navbar from "../components/Navbar";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
 import { getCurrentUser, logout } from "../service/authService";
+import {
+  formatDateTime as formatDate,
+  formatPercent,
+  formatStorage,
+  getBatteryLevel,
+  getDeviceName,
+  getDeviceType,
+  isOnline,
+  sortDevices,
+} from "../utils/device";
 
 function getMapUrl(latitude, longitude, accuracyMeters) {
   const radiusMeters = Math.max(800, (accuracyMeters || 500) * 1.5);
@@ -17,27 +27,6 @@ function getMapUrl(latitude, longitude, accuracyMeters) {
     latitude + latitudeOffset,
   ].join(",");
   return `https://www.openstreetmap.org/export/embed.html?bbox=${bounds}&layer=mapnik&marker=${latitude}%2C${longitude}`;
-}
-
-function formatDate(value) {
-  if (!value) return "No disponible";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "No disponible" : date.toLocaleString();
-}
-
-function isOnline(device) {
-  return device?.status ? device.status === "online" : Boolean(device?.isOnline);
-}
-
-function getDeviceType(device) {
-  return (
-    device.deviceTypeName ||
-    (["android", "ios"].some((name) => device.osName?.toLowerCase().includes(name))
-      ? "Móvil"
-      : device.telemetry?.batteryLevel != null || device.batteryLevel != null
-        ? "Laptop"
-        : "Escritorio")
-  );
 }
 
 function hasInfoValue(value) {
@@ -82,7 +71,7 @@ function DeviceList({ title, devices, selectedId, onSelect, online }) {
               }`}
             >
               <span className="block truncate text-sm font-medium text-slate-100">
-                {device.customName || device.name || "Sin nombre"}
+                {getDeviceName(device)}
               </span>
               <span className="mt-1 block truncate text-xs text-slate-500">
                 {getDeviceType(device)} ·{" "}
@@ -204,13 +193,13 @@ export default function DeviceLocation() {
         telemetry.locationAccuracyMeters,
       )
     : null;
-  const displayName = device?.customName || device?.name || "Dispositivo";
-  const onlineDevices = devices.filter(isOnline);
-  const offlineDevices = devices.filter((entry) => !isOnline(entry));
+  const displayName = device ? getDeviceName(device) : "Dispositivo";
+  const sortedDevices = sortDevices(devices);
+  const onlineDevices = sortedDevices.filter(isOnline);
+  const offlineDevices = sortedDevices.filter((entry) => !isOnline(entry));
   const locationAccuracy = telemetry?.locationAccuracyMeters;
   const lowLocationAccuracy = locationAccuracy != null && locationAccuracy > 10_000;
-  const formatStorage = (megabytes) =>
-    megabytes == null ? null : `${(megabytes / 1024).toFixed(1)} GB`;
+  const batteryLevel = getBatteryLevel(device);
   const hardwareInfoAvailable = [
     specs?.cpuModel,
     specs?.cpuCores,
@@ -222,7 +211,7 @@ export default function DeviceLocation() {
   const resourcesInfoAvailable = [
     telemetry?.cpuUsagePercent,
     telemetry?.memoryUsagePercent,
-    telemetry?.batteryLevel ?? device?.batteryLevel,
+    batteryLevel,
     formatStorage(telemetry?.freeStorageMB),
     formatStorage(telemetry?.totalStorageMB),
     formatStorage(telemetry?.totalMemoryMB),
@@ -400,15 +389,15 @@ export default function DeviceLocation() {
                   <dl className="mt-1">
                     <Info
                       label="CPU"
-                      value={telemetry?.cpuUsagePercent == null ? null : `${Math.round(telemetry.cpuUsagePercent)}%`}
+                      value={formatPercent(telemetry?.cpuUsagePercent)}
                     />
                     <Info
                       label="Memoria en uso"
-                      value={telemetry?.memoryUsagePercent == null ? null : `${Math.round(telemetry.memoryUsagePercent)}%`}
+                      value={formatPercent(telemetry?.memoryUsagePercent)}
                     />
                     <Info
                       label="Batería"
-                      value={telemetry?.batteryLevel == null ? null : `${Math.round(telemetry.batteryLevel)}%`}
+                      value={formatPercent(batteryLevel)}
                     />
                     <Info label="Almacenamiento libre" value={formatStorage(telemetry?.freeStorageMB)} />
                     <Info label="Almacenamiento total" value={formatStorage(telemetry?.totalStorageMB)} />

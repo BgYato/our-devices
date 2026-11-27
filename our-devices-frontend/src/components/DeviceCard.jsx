@@ -1,28 +1,27 @@
+import {
+  formatDateTime,
+  formatPercent,
+  getBatteryLevel,
+  getDeviceName,
+  getDeviceType,
+  isOnline,
+} from "../utils/device";
+
 function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
   const telemetry = device.telemetry;
-  const online = device.status
-    ? device.status.toLowerCase() === "online"
-    : Boolean(device.isOnline);
-  const battery = telemetry?.batteryLevel ?? device.batteryLevel;
-  const displayName = device.customName || device.name || "Sin nombre";
-  const deviceTypeName =
-    device.deviceTypeName ||
-    (["android", "ios"].some((name) => device.osName?.toLowerCase().includes(name))
-      ? "Móvil"
-      : battery != null
-        ? "Laptop"
-        : "Escritorio");
-  const lastSeen = device.lastSeen
-    ? new Date(device.lastSeen).toLocaleString()
-    : "Sin conexión registrada";
+  const online = isOnline(device);
+  const battery = getBatteryLevel(device);
+  const displayName = getDeviceName(device);
+  const deviceTypeName = getDeviceType(device);
+  const lastSeen = formatDateTime(device.lastSeen, "Sin conexión registrada");
   const metrics = [
     telemetry?.cpuUsagePercent != null
-      ? { label: "CPU", value: `${Math.round(telemetry.cpuUsagePercent)}%` }
+      ? { label: "CPU", value: formatPercent(telemetry.cpuUsagePercent) }
       : null,
     telemetry?.memoryUsagePercent != null
-      ? { label: "Memoria", value: `${Math.round(telemetry.memoryUsagePercent)}%` }
+      ? { label: "Memoria", value: formatPercent(telemetry.memoryUsagePercent) }
       : null,
-    battery != null ? { label: "Batería", value: `${Math.round(battery)}%` } : null,
+    battery != null ? { label: "Batería", value: formatPercent(battery) } : null,
     telemetry?.networkType || telemetry?.wifiSsid
       ? {
           label: "Red",

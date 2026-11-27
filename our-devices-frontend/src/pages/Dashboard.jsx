@@ -5,12 +5,7 @@ import { useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import DevicesGrid from "../components/DevicesGrid";
 import { useToast } from "../context/ToastContext";
-
-function isOnline(device) {
-  return device.status
-    ? device.status.toLowerCase() === "online"
-    : Boolean(device.isOnline);
-}
+import { getDeviceName, isOnline, sortDevices } from "../utils/device";
 
 function Dashboard() {
   const [user, setUser] = useState(null);
@@ -22,9 +17,7 @@ function Dashboard() {
   const navigate = useNavigate();
   const { addToast } = useToast();
   const requestInFlight = useRef(false);
-  const sortedDevices = [...devices].sort(
-    (first, second) => Number(isOnline(second)) - Number(isOnline(first))
-  );
+  const sortedDevices = sortDevices(devices);
 
   const refreshDeviceList = useCallback(async () => {
     if (requestInFlight.current) return;
@@ -102,7 +95,7 @@ function Dashboard() {
   };
 
   const handleDeviceDeleted = async (device) => {
-    const label = device.customName || device.name || "este dispositivo";
+    const label = getDeviceName(device);
     if (!window.confirm(`¿Eliminar ${label}? Esta acción lo quitará de tu lista.`)) return;
     try {
       await deleteDevice(device.id);

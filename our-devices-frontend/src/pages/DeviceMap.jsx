@@ -6,46 +6,10 @@ import Navbar from "../components/Navbar";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDevices } from "../service/deviceService";
 import { getCurrentUser, logout } from "../service/authService";
-
-function getLocation(device) {
-  const telemetry = device.telemetry;
-  if (
-    telemetry?.latitude === null ||
-    telemetry?.latitude === undefined ||
-    telemetry?.longitude === null ||
-    telemetry?.longitude === undefined
-  ) {
-    return null;
-  }
-
-  const latitude = Number(telemetry.latitude);
-  const longitude = Number(telemetry.longitude);
-  if (
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude) ||
-    latitude < -90 ||
-    latitude > 90 ||
-    longitude < -180 ||
-    longitude > 180
-  ) {
-    return null;
-  }
-
-  return { latitude, longitude };
-}
-
-function isOnline(device) {
-  return device.status ? device.status === "online" : Boolean(device.isOnline);
-}
+import { formatDateTime, getDeviceName, getLocation, isOnline, sortDevices } from "../utils/device";
 
 function formatDate(value) {
-  if (!value) return "Hora no disponible";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Hora no disponible" : date.toLocaleString();
-}
-
-function getDeviceName(device) {
-  return device.customName || device.name || device.hostname || "Dispositivo sin nombre";
+  return formatDateTime(value, "Hora no disponible");
 }
 
 function MapController({ devices, selectedDeviceId }) {
@@ -142,11 +106,11 @@ function DeviceMap() {
   useVisiblePolling(refreshDevices, 10_000);
 
   const locatedDevices = useMemo(
-    () => devices.filter((device) => getLocation(device)),
+    () => sortDevices(devices).filter((device) => getLocation(device)),
     [devices],
   );
   const unlocatedDevices = useMemo(
-    () => devices.filter((device) => !getLocation(device)),
+    () => sortDevices(devices).filter((device) => !getLocation(device)),
     [devices],
   );
 
