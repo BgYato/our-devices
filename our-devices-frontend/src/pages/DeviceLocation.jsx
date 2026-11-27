@@ -34,13 +34,13 @@ function Info({ label, value }) {
 function DeviceList({ title, devices, selectedId, onSelect, online }) {
   return (
     <section>
-      <h2 className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
+      <h3 className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
         <span className="flex items-center gap-2">
           <span className={`h-2 w-2 rounded-full ${online ? "bg-emerald-400" : "bg-slate-500"}`} />
           {title}
         </span>
         <span>{devices.length}</span>
-      </h2>
+      </h3>
       {devices.length ? (
         <div className="space-y-1">
           {devices.map((device) => (

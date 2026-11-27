@@ -39,9 +39,9 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
             {deviceTypeName}
           </p>
-          <h3 className="mt-1.5 truncate text-lg font-semibold text-white" title={displayName}>
+          <h2 className="mt-1.5 truncate text-lg font-semibold text-white" title={displayName}>
             {displayName}
-          </h3>
+          </h2>
         </div>
         <span
           className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${

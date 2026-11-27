@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { register } from "../service/authService";
 import LoadingButton from "../components/ui/LoadingButton";
-import { useToast } from "../context/ToastContext";
+import { useToast } from "../hooks/useToast";
 
 function Register() {
   const [form, setForm] = useState({

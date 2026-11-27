@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { login } from "../service/authService";
 import LoadingButton from "../components/ui/LoadingButton";
-import { useToast } from "../context/ToastContext";
+import { useToast } from "../hooks/useToast";
 
 function Login() {
   const [identifier, setIdentifier] = useState("");
@@ -29,8 +29,8 @@ function Login() {
   };
 
   return (
-    <div className="flex items-center justify-center h-screen bg-gradient-to-br from-gray-900 via-blue-950 to-gray-900">
-      <div className="bg-gray-800/90 backdrop-blur-md shadow-2xl rounded-2xl p-8 w-96 border border-gray-700">
+    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-900 via-blue-950 to-gray-900 px-4 py-8">
+      <section className="w-full max-w-sm rounded-2xl border border-gray-700 bg-gray-800/90 p-6 shadow-2xl backdrop-blur-md sm:p-8">
         <h1 className="text-3xl font-bold text-center text-blue-400 mb-8">
           Our Devices
         </h1>
@@ -46,12 +46,17 @@ function Login() {
 
         <form className="space-y-6" onSubmit={handleSubmit}>
           <div>
-            <label className="block text-sm font-medium text-gray-300">
+            <label htmlFor="login-identifier" className="block text-sm font-medium text-gray-300">
               Correo electrónico o nombre de usuario
             </label>
             <input
+              id="login-identifier"
+              name="identifier"
               type="text"
-              autoComplete="off"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
               placeholder="usuario@dominio.com"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
@@ -60,11 +65,15 @@ function Login() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-300">
+            <label htmlFor="login-password" className="block text-sm font-medium text-gray-300">
               Contraseña
             </label>
             <input
+              id="login-password"
+              name="password"
               type="password"
+              autoComplete="current-password"
+              required
               placeholder="********"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -82,8 +91,8 @@ function Login() {
             Regístrate
           </Link>
         </p>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
 

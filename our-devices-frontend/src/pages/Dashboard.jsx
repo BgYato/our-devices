@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteDevice, getDevices } from "../service/deviceService";
 import { Link } from "react-router-dom";
 import DevicesGrid from "../components/DevicesGrid";
-import { useToast } from "../context/ToastContext";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import { useToast } from "../hooks/useToast";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceName, isOnline, sortDevices } from "../utils/device";
 
@@ -11,7 +12,7 @@ const REFRESH_INTERVAL_MS = 10_000;
 function EmptyState() {
   return (
     <section className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/50 px-6 py-12 text-center">
-      <h3 className="text-lg font-semibold text-white">Aún no tienes dispositivos</h3>
+      <h2 className="text-lg font-semibold text-white">Aún no tienes dispositivos</h2>
       <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-400">
         Instala el agente de escritorio o la app móvil e inicia sesión con esta misma cuenta.
         El equipo se registra solo y aparecerá aquí en unos segundos.
@@ -67,18 +68,23 @@ function Dashboard() {
     );
   };
 
-  const handleDeviceDeleted = async (device) => {
-    const label = getDeviceName(device);
-    if (!window.confirm(`¿Eliminar ${label}? Esta acción lo quitará de tu lista.`)) return;
+  const [deviceToDelete, setDeviceToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmDelete = async () => {
+    setDeleting(true);
     try {
-      await deleteDevice(device.id);
-      setDevices((current) => current.filter((item) => item.id !== device.id));
+      await deleteDevice(deviceToDelete.id);
+      setDevices((current) => current.filter((item) => item.id !== deviceToDelete.id));
       addToast("Dispositivo eliminado.", "success");
+      setDeviceToDelete(null);
     } catch (error) {
       addToast(
         error.response?.data?.description || "No se pudo eliminar el dispositivo.",
         "error"
       );
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -89,9 +95,9 @@ function Dashboard() {
           <p className="text-xs font-semibold uppercase tracking-[0.25em] text-blue-300">
             Centro de control
           </p>
-          <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+          <h1 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">
             Tus dispositivos
-          </h2>
+          </h1>
           <p className="mt-2 max-w-xl text-sm leading-6 text-slate-400">
             Consulta en un solo lugar la conexión, el rendimiento y la información de cada equipo.
           </p>
@@ -173,9 +179,20 @@ function Dashboard() {
         <DevicesGrid
           devices={sortedDevices}
           onDeviceSaved={handleDeviceSaved}
-          onDeviceDeleted={handleDeviceDeleted}
+          onDeviceDeleted={setDeviceToDelete}
         />
       )}
+
+      {deviceToDelete ? (
+        <ConfirmDialog
+          title={`¿Eliminar ${getDeviceName(deviceToDelete)}?`}
+          message="Dejará de aparecer en tu panel y en el mapa. Si el agente o la app siguen activos en ese equipo, se registrará de nuevo."
+          confirmLabel="Eliminar"
+          busy={deleting}
+          onConfirm={confirmDelete}
+          onCancel={() => setDeviceToDelete(null)}
+        />
+      ) : null}
     </main>
   );
 }
