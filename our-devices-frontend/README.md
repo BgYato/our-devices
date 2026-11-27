@@ -1,12 +1,42 @@
-# React + Vite
+# Our Devices · Frontend web
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Panel web (React 19 + Vite + Tailwind CSS 4) para consultar el estado, el rendimiento y la
+ubicación de los dispositivos de una cuenta.
 
-Currently, two official plugins are available:
+## Desarrollo
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+```bash
+npm install
+npm run dev      # http://localhost:5173
+```
 
-## Expanding the ESLint configuration
+Las rutas de la API (`/auth`, `/users`, `/devices`, `/device-specs`, `/device-types`,
+`/device-logs`) se reenvían a `http://localhost:8080` mediante el proxy de Vite. Para usar
+otro backend: `API_PROXY_TARGET=http://host:puerto npm run dev`.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+`VITE_API_URL` (ver `.env.example`) solo hace falta si la API vive en otro origen; vacío
+significa mismo origen.
+
+## Scripts
+
+| Comando           | Qué hace                         |
+| ----------------- | -------------------------------- |
+| `npm run dev`     | Servidor de desarrollo con HMR   |
+| `npm run build`   | Build de producción en `dist/`   |
+| `npm run preview` | Sirve el build localmente        |
+| `npm run lint`    | ESLint                           |
+
+## Producción
+
+El `Dockerfile` compila la app y la sirve con nginx (`nginx.conf`), que también hace de
+proxy hacia el backend y añade las cabeceras de seguridad (CSP incluida). Si se agrega un
+recurso externo (por ejemplo, otro proveedor de mapas), hay que permitirlo en la CSP.
+
+## Estructura
+
+- `src/pages/`: pantallas (login, registro, panel, mapa general, detalle, 404).
+- `src/components/`: layout, navbar, tarjetas, mapas (`map/`) y UI genérica (`ui/`:
+  `Modal`, `ConfirmDialog`, `LoadingButton`).
+- `src/hooks/`: sondeo que se pausa con la pestaña oculta, usuario actual y toasts.
+- `src/utils/`: sesión (token JWT en `localStorage`) y utilidades de dispositivos.
+- `src/config/axiosConfig.js`: cliente HTTP; añade el token y cierra la sesión ante un 401.

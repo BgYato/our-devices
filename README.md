@@ -185,7 +185,7 @@ Puedes crear una cuenta desde `http://localhost:5173/register`. El alta valida l
 Cada módulo tiene su propio archivo de configuración:
 - **Backend:** variables de entorno (`.yml`).
 - **Cliente:** `config.json` con URL base y endpoints.
-- **Frontend:** `.env` con `VITE_API_URL`.
+- **Frontend:** sin configuración obligatoria; en desarrollo Vite reenvía la API a `localhost:8080` (ver `our-devices-frontend/README.md`).
 
 ---
 
