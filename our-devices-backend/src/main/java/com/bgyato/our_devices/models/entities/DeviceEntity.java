@@ -56,6 +56,10 @@ public class DeviceEntity {
     @Column(name = "device_password")
     private String devicePassword;
 
+    // SHA-256 de la credencial del agente de este equipo (nunca se guarda la credencial en claro).
+    @Column(name = "agent_token_hash", length = 64, unique = true)
+    private String agentTokenHash;
+
     // 🔹 Estado y métricas
     @Column(name = "battery_level")
     private Integer batteryLevel;

@@ -1,5 +1,6 @@
 package com.bgyato.our_devices.config;
 
+import com.bgyato.our_devices.filter.DeviceTokenAuthenticationFilter;
 import com.bgyato.our_devices.filter.JwtAuthenticationFilter;
 import com.bgyato.our_devices.security.SecurityErrorResponder;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +26,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OPSecurityConfig {
 
+    private final DeviceTokenAuthenticationFilter deviceTokenAuthenticationFilter;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final AuthenticationProvider authProvider;
     private final SecurityErrorResponder securityErrorResponder;
@@ -63,6 +65,9 @@ public class OPSecurityConfig {
                         .accessDeniedHandler(securityErrorResponder.accessDeniedHandler())
                 )
                 .authenticationProvider(authProvider)
+                // Credencial del agente (Authorization: Device ...) y JWT de usuario (Bearer ...):
+                // cada filtro ignora el esquema del otro.
+                .addFilterBefore(deviceTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

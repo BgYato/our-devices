@@ -2,6 +2,8 @@ package com.bgyato.our_devices.repositories;
 
 import com.bgyato.our_devices.models.entities.DeviceEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -22,5 +24,8 @@ public interface IDeviceRepository extends JpaRepository<DeviceEntity, String> {
     Optional<DeviceEntity> findByIdAndIsDeletedFalse(String id);
     List<DeviceEntity> findByUserIdAndIsDeletedFalse(String userId);
     Optional<DeviceEntity> findByUser_IdAndNameIgnoreCaseAndIsDeletedFalse(String userId, String name);
+
+    @Query("select d from DeviceEntity d join fetch d.user where d.agentTokenHash = :hash and d.isDeleted = false")
+    Optional<DeviceEntity> findActiveByAgentTokenHash(@Param("hash") String hash);
 
 }
