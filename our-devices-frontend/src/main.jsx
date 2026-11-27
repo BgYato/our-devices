@@ -17,6 +17,7 @@ import lazyWithReload from "./utils/lazyWithReload.js";
 // Las páginas con mapa cargan Leaflet: se descargan solo cuando se visitan.
 const DeviceMap = lazyWithReload(() => import("./pages/DeviceMap.jsx"));
 const DeviceLocation = lazyWithReload(() => import("./pages/DeviceLocation.jsx"));
+const Account = lazyWithReload(() => import("./pages/Account.jsx"));
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
@@ -38,6 +39,7 @@ createRoot(document.getElementById("root")).render(
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/dashboard/map" element={<DeviceMap />} />
                 <Route path="/dashboard/devices/:deviceId/location" element={<DeviceLocation />} />
+                <Route path="/account" element={<Account />} />
               </Route>
             </Route>
 

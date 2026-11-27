@@ -55,7 +55,14 @@ axiosInstance.interceptors.response.use(
   (response) => response,
   (error) => {
     // 401 en una ruta protegida: token inválido, revocado o de un usuario eliminado.
-    if (error.response?.status === 401 && error.config && !isPublicRoute(error.config)) {
+    // skipSessionExpiry: el backend también responde 401 a "contraseña actual incorrecta",
+    // que no significa que la sesión haya vencido.
+    if (
+      error.response?.status === 401 &&
+      error.config &&
+      !error.config.skipSessionExpiry &&
+      !isPublicRoute(error.config)
+    ) {
       expireSession();
     }
     return Promise.reject(error);

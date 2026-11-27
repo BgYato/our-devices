@@ -4,13 +4,20 @@ import { login } from "../service/authService";
 import LoadingButton from "../components/ui/LoadingButton";
 import { useToast } from "../hooks/useToast";
 
+const NOTICES = {
+  emailChanged: "Tu correo se actualizó. Inicia sesión con el correo nuevo.",
+  accountDeleted: "Tu cuenta fue eliminada.",
+};
+
 function Login() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const sessionExpired = Boolean(location.state?.sessionExpired);
+  const notice = location.state?.sessionExpired
+    ? "Tu sesión expiró. Inicia sesión de nuevo para continuar."
+    : NOTICES[location.state?.notice];
   const { addToast } = useToast();
 
   const handleSubmit = async (e) => {
@@ -42,12 +49,12 @@ function Login() {
           Inicia sesión para ver tus dispositivos.
         </p>
 
-        {sessionExpired && (
+        {notice && (
           <p
             role="status"
             className="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
           >
-            Tu sesión expiró. Inicia sesión de nuevo para continuar.
+            {notice}
           </p>
         )}
 

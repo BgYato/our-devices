@@ -34,9 +34,10 @@ recurso externo (por ejemplo, otro proveedor de mapas), hay que permitirlo en la
 
 ## Estructura
 
-- `src/pages/`: pantallas (login, registro, panel, mapa general, detalle, 404).
+- `src/pages/`: pantallas (login, registro, panel, mapa general, detalle, mi cuenta, 404).
 - `src/components/`: layout, navbar, tarjetas, mapas (`map/`) y UI genérica (`ui/`:
   `Modal`, `ConfirmDialog`, `LoadingButton`).
-- `src/hooks/`: sondeo que se pausa con la pestaña oculta, usuario actual y toasts.
+- `src/hooks/` y `src/context/`: sondeo que se pausa con la pestaña oculta, usuario actual
+  compartido y toasts.
 - `src/utils/`: sesión (token JWT en `localStorage`) y utilidades de dispositivos.
 - `src/config/axiosConfig.js`: cliente HTTP; añade el token y cierra la sesión ante un 401.

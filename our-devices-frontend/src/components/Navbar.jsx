@@ -6,7 +6,7 @@ import UserMenu from "./UserMenu";
 
 function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const user = useCurrentUser();
+  const { user } = useCurrentUser();
   const navigate = useNavigate();
   const location = useLocation();
   const menuId = useId();

@@ -39,3 +39,35 @@ export const getCurrentUser = async () => {
 export const logout = () => {
   clearSession();
 };
+
+const apiError = (error, fallback) => error.response?.data || { description: fallback };
+
+/** Actualiza solo los campos enviados. */
+export const updateProfile = async (changes) => {
+  try {
+    const response = await axiosInstance.put("/users/me", changes);
+    return response.data;
+  } catch (error) {
+    throw apiError(error, "No se pudieron guardar tus datos.");
+  }
+};
+
+export const changePassword = async (currentPassword, newPassword) => {
+  try {
+    await axiosInstance.put(
+      "/users/me/password",
+      { lastPassword: currentPassword, newPassword },
+      { skipSessionExpiry: true }
+    );
+  } catch (error) {
+    throw apiError(error, "No se pudo cambiar la contraseña.");
+  }
+};
+
+export const deleteAccount = async (password) => {
+  try {
+    await axiosInstance.delete("/users/me", { data: { password }, skipSessionExpiry: true });
+  } catch (error) {
+    throw apiError(error, "No se pudo eliminar la cuenta.");
+  }
+};
