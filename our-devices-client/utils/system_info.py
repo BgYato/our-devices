@@ -266,7 +266,7 @@ class SystemInfo:
         device_info = {
             "deviceTypeName": SystemInfo.get_device_type_name(),
             "name": hostname,
-            "customName": custom_name or f"PC de {hostname}",
+            "customName": custom_name,
             "hostname": hostname,
             "osName": SystemInfo.get_os_name(),
             "osVersion": SystemInfo.get_os_version(),

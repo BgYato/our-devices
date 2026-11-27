@@ -3,12 +3,16 @@
   "endpoints": {
     "login": "/auth/login",
     "me": "/users/me",
-    "devices_by_user": "/devices/by-user",
+    "devices_me": "/devices/me",
+    "get_device": "/devices/{deviceId}",
+    "update_device": "/devices",
+    "register_device": "/devices",
+    "agent_token": "/devices/{deviceId}/agent-token",
     "heartbeat_device": "/devices/{deviceId}/heartbeat",
     "disconnect_device": "/devices/{deviceId}/disconnect",
     "get_specs": "/device-specs/{deviceId}",
-    "register_device": "/devices",
     "register_specs": "/device-specs"
   },
-  "app_name": "OurDevices"
+  "app_name": "OurDevices",
+  "web_url": "http://localhost:5173"
 }

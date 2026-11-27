@@ -2,14 +2,11 @@ import html
 import logging
 import platform
 from datetime import datetime
-from pathlib import Path
-from threading import Event
 from urllib.parse import urlencode
 
-from PyQt6.QtCore import QSettings, Qt, QThread, QUrl, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
+from PyQt6.QtCore import Qt, QTimer, QUrl
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QApplication,
     QCheckBox,
     QFrame,
     QHBoxLayout,
@@ -17,57 +14,23 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
     QStackedWidget,
-    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
-from services.device_specs_service import DeviceSpecsService
+from services.api import friendly_error, is_unauthorized
 from services.location import LocationService, LocationUnavailableError
-from services.update_service import UpdateService
+from ui.style import load_stylesheet
+from ui.tasks import run_in_background
+from utils.paths import logs_dir
 
+logger = logging.getLogger(__name__)
 
-class DeviceRefreshWorker(QThread):
-    succeeded = pyqtSignal(object)
-    failed = pyqtSignal(str)
-
-    def __init__(self, devices_service, user_id: str, parent=None):
-        super().__init__(parent)
-        self.devices_service = devices_service
-        self.user_id = user_id
-
-    def run(self):
-        try:
-            self.succeeded.emit(self.devices_service.list_by_user(self.user_id))
-        except Exception as error:
-            logging.exception("No se pudieron actualizar los dispositivos.")
-            self.failed.emit(str(error))
-
-
-class DeviceSpecsWorker(QThread):
-    succeeded = pyqtSignal(str, object)
-    failed = pyqtSignal(str, str)
-
-    def __init__(self, specs_service: DeviceSpecsService, device_id: str, parent=None):
-        super().__init__(parent)
-        self.specs_service = specs_service
-        self.device_id = device_id
-
-    def run(self):
-        try:
-            self.succeeded.emit(
-                self.device_id, self.specs_service.get_specs(self.device_id)
-            )
-        except Exception as error:
-            logging.exception(
-                "No se pudieron cargar las especificaciones del dispositivo."
-            )
-            self.failed.emit(self.device_id, str(error))
+DEVICE_LIST_REFRESH_MS = 60_000
 
 
 class DashboardWindow(QWidget):
@@ -75,86 +38,54 @@ class DashboardWindow(QWidget):
         self,
         user: dict,
         devices_service,
-        specs_service: DeviceSpecsService,
-        device_id: str | None,
+        specs_service,
+        runtime,
+        preferences,
+        web_url: str,
+        tray_available: bool,
         on_logout,
+        on_session_expired,
+        on_link_requested,
+        on_close,
     ):
         super().__init__()
         self.user = user
         self.devices_service = devices_service
         self.specs_service = specs_service
-        self.device_id = device_id
+        self.runtime = runtime
+        self.preferences = preferences
+        self.web_url = web_url.rstrip("/")
+        self._tray_available = tray_available
+        self.on_logout = on_logout
+        self.on_session_expired = on_session_expired
+        self.on_link_requested = on_link_requested
+        self.on_close = on_close
+        self.device_id = runtime.device_id
         self.devices: list[dict] = []
         self.selected_device_id: str | None = None
-        self.on_logout = on_logout
-        self.update_service: UpdateService | None = None
-        self.refresh_worker: DeviceRefreshWorker | None = None
-        self.specs_workers: list[DeviceSpecsWorker] = []
+        self._refreshing = False
+        self._disposed = False
         self.specs_cache: dict[str, dict | None] = {}
         self.specs_loading: set[str] = set()
         self.specs_errors: dict[str, str] = {}
-        self.location_sharing = Event()
-        self.wifi_ssid_sharing = Event()
-        self.settings = QSettings("OurDevices", "OurDevicesClient")
-        self.location_setting_key = f"locationSharing/{self.user.get('id', 'default')}"
-        self.wifi_ssid_setting_key = f"wifiSsidSharing/{self.user.get('id', 'default')}"
-        if self.settings.value(self.location_setting_key, False, type=bool):
-            self.location_sharing.set()
-        if self.settings.value(self.wifi_ssid_setting_key, False, type=bool):
-            self.wifi_ssid_sharing.set()
-        if platform.system() != "Windows":
-            self.location_sharing.clear()
-            self.wifi_ssid_sharing.clear()
-            self.settings.setValue(self.location_setting_key, False)
-            self.settings.setValue(self.wifi_ssid_setting_key, False)
 
-        self._logout_requested = False
-        self._exit_requested = False
-        self._tray_notice_shown = False
-        self._tray_available = QSystemTrayIcon.isSystemTrayAvailable()
-
-        self.setWindowTitle("OurDevices | Centro de control")
+        self.setWindowTitle("OurDevices · Centro de control")
         self.setMinimumSize(820, 600)
         self.resize(1180, 760)
+        self.setStyleSheet(load_stylesheet("dashboard.qss"))
 
-        style_path = Path(__file__).resolve().parents[1] / "assets" / "styles" / "dashboard.qss"
-        self.setStyleSheet(style_path.read_text(encoding="utf-8"))
-
-        self._build_tray()
         self._build_ui()
+
+        runtime.heartbeat_sent.connect(self.apply_heartbeat)
+        runtime.state_changed.connect(self._on_agent_state)
+        runtime.location_status.connect(self.location_status.setText)
+        self._on_agent_state(runtime.state, runtime.state_detail)
+
+        # La lista de los demás equipos se refresca sola; este equipo llega por el agente.
+        self.refresh_timer = QTimer(self)
+        self.refresh_timer.timeout.connect(self._auto_refresh)
+        self.refresh_timer.start(DEVICE_LIST_REFRESH_MS)
         self.refresh_devices()
-        self.start_update_service()
-
-    def _build_tray(self):
-        self.tray_icon: QSystemTrayIcon | None = None
-        if not self._tray_available:
-            return
-
-        icon = QPixmap(64, 64)
-        icon.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(icon)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#2563eb"))
-        painter.drawRoundedRect(2, 2, 60, 60, 18, 18)
-        painter.setPen(QPen(QColor("#ffffff"), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.drawLine(20, 33, 29, 42)
-        painter.drawLine(29, 42, 46, 22)
-        painter.end()
-
-        self.tray_icon = QSystemTrayIcon(QIcon(icon), self)
-        self.tray_icon.setToolTip("OurDevices")
-        tray_menu = QMenu(self)
-        open_action = QAction("Abrir panel", self)
-        open_action.triggered.connect(self.restore_from_tray)
-        exit_action = QAction("Salir de OurDevices", self)
-        exit_action.triggered.connect(self.exit_application)
-        tray_menu.addAction(open_action)
-        tray_menu.addSeparator()
-        tray_menu.addAction(exit_action)
-        self.tray_icon.setContextMenu(tray_menu)
-        self.tray_icon.activated.connect(self._on_tray_activated)
-        self.tray_icon.show()
 
     def _build_ui(self):
         root = QVBoxLayout(self)
@@ -215,6 +146,21 @@ class DashboardWindow(QWidget):
         header_layout.addWidget(self.settings_button)
         header_layout.addWidget(logout_button)
         root.addWidget(header)
+
+        self.link_banner = QFrame()
+        self.link_banner.setObjectName("linkBanner")
+        banner_layout = QHBoxLayout(self.link_banner)
+        banner_layout.setContentsMargins(16, 10, 12, 10)
+        self.link_banner_text = QLabel()
+        self.link_banner_text.setObjectName("linkBannerText")
+        self.link_banner_text.setWordWrap(True)
+        self.link_banner_button = QPushButton("Vincular este equipo")
+        self.link_banner_button.setObjectName("secondaryButton")
+        self.link_banner_button.clicked.connect(self.on_link_requested)
+        banner_layout.addWidget(self.link_banner_text, 1)
+        banner_layout.addWidget(self.link_banner_button)
+        self.link_banner.hide()
+        root.addWidget(self.link_banner)
 
         self.pages = QStackedWidget()
         root.addWidget(self.pages, 1)
@@ -370,13 +316,12 @@ class DashboardWindow(QWidget):
         layout.addWidget(description)
 
         self.location_checkbox = QCheckBox("Compartir ubicación de este PC")
-        self.location_checkbox.setChecked(self.location_sharing.is_set())
+        windows = platform.system() == "Windows"
+        self.location_checkbox.setChecked(windows and self.preferences.location_sharing)
         self.location_checkbox.setToolTip(
             "La ubicación solo se obtiene y comparte cuando esta opción está activada."
         )
-        self.location_checkbox.setEnabled(
-            platform.system() == "Windows" and bool(self.device_id)
-        )
+        self.location_checkbox.setEnabled(windows)
         self.location_checkbox.toggled.connect(self.set_location_sharing)
         layout.addWidget(self.location_checkbox)
 
@@ -386,10 +331,8 @@ class DashboardWindow(QWidget):
         layout.addWidget(self.location_status)
 
         self.wifi_ssid_checkbox = QCheckBox("Compartir el nombre de la red Wi-Fi")
-        self.wifi_ssid_checkbox.setChecked(self.wifi_ssid_sharing.is_set())
-        self.wifi_ssid_checkbox.setEnabled(
-            platform.system() == "Windows" and bool(self.device_id)
-        )
+        self.wifi_ssid_checkbox.setChecked(windows and self.preferences.wifi_ssid_sharing)
+        self.wifi_ssid_checkbox.setEnabled(windows)
         self.wifi_ssid_checkbox.setToolTip(
             "El SSID se envía junto con la telemetría. No se comparte la contraseña."
         )
@@ -398,7 +341,7 @@ class DashboardWindow(QWidget):
 
         self.wifi_ssid_status = QLabel(
             "El nombre de la red no se comparte."
-            if not self.wifi_ssid_sharing.is_set()
+            if not self.wifi_ssid_checkbox.isChecked()
             else "El nombre de la red Wi-Fi se compartirá en la próxima sincronización."
         )
         self.wifi_ssid_status.setObjectName("mutedText")
@@ -415,9 +358,7 @@ class DashboardWindow(QWidget):
 
         self.background_checkbox = QCheckBox("Al cerrar, mantener en segundo plano")
         self.background_checkbox.setObjectName("backgroundOption")
-        self.background_checkbox.setChecked(
-            self.settings.value("runInBackgroundOnClose", False, type=bool)
-        )
+        self.background_checkbox.setChecked(self.preferences.run_in_background)
         self.background_checkbox.setEnabled(self._tray_available)
         self.background_checkbox.setToolTip(
             "La ventana se oculta en la bandeja del sistema y la sincronización continúa."
@@ -425,10 +366,21 @@ class DashboardWindow(QWidget):
             else "La bandeja del sistema no está disponible en este escritorio."
         )
         self.background_checkbox.toggled.connect(
-            lambda value: self.settings.setValue("runInBackgroundOnClose", value)
+            lambda value: setattr(self.preferences, "run_in_background", value)
         )
         layout.addWidget(self.background_checkbox)
         layout.addStretch(1)
+
+        logs_button = QPushButton("Abrir carpeta de registros")
+        logs_button.setObjectName("secondaryButton")
+        logs_button.setToolTip("Útil si necesitas reportar un problema.")
+        logs_button.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(logs_dir())))
+        )
+        logs_row = QHBoxLayout()
+        logs_row.addWidget(logs_button)
+        logs_row.addStretch(1)
+        layout.addLayout(logs_row)
         return page
 
     def show_settings(self):
@@ -458,9 +410,7 @@ class DashboardWindow(QWidget):
     def _initial_location_status(self) -> str:
         if platform.system() != "Windows":
             return "La ubicación nativa de escritorio está disponible en Windows."
-        if not self.device_id:
-            return "Registra este equipo en tu cuenta para compartir su ubicación."
-        if self.location_sharing.is_set():
+        if self.preferences.location_sharing:
             return "Ubicación activada. Esperando la primera actualización…"
         return "La ubicación no se comparte."
 
@@ -469,44 +419,43 @@ class DashboardWindow(QWidget):
         status = device.get("status")
         return status.lower() == "online" if isinstance(status, str) else bool(device.get("isOnline"))
 
+    def _auto_refresh(self):
+        if self.isVisible():
+            self.refresh_devices()
+
     def refresh_devices(self):
-        if self.refresh_worker and self.refresh_worker.isRunning():
+        if self._refreshing:
             return
+        self._refreshing = True
         self.refresh_button.setEnabled(False)
-        self.connection_badge.setText("Actualizando")
-        self.sync_status.setText("Consultando tus dispositivos…")
-        worker = DeviceRefreshWorker(self.devices_service, self.user["id"], self)
-        self.refresh_worker = worker
-        worker.succeeded.connect(self._on_devices_loaded)
-        worker.failed.connect(self._on_devices_failed)
-        worker.finished.connect(self._on_refresh_finished)
-        worker.start()
+        self.list_count.setText("Actualizando…")
+        run_in_background(
+            self.devices_service.list_mine, self._on_devices_loaded, self._on_devices_failed
+        )
 
     def _on_devices_loaded(self, devices):
+        self._on_refresh_finished()
         self.devices = devices
         self._render_device_list()
         self._update_summary()
-        self.connection_badge.setText("API conectada")
-        self.connection_badge.setProperty("state", "online")
-        self.connection_badge.style().unpolish(self.connection_badge)
-        self.connection_badge.style().polish(self.connection_badge)
-        self.sync_status.setText(f"Actualizado a las {datetime.now():%H:%M:%S}")
+        self.sync_status.setText(f"Lista actualizada a las {datetime.now():%H:%M:%S}")
         if self.selected_device_id:
             self._show_selected_details()
 
-    def _on_devices_failed(self, error: str):
-        self.connection_badge.setText("Sin conexión")
-        self.connection_badge.setProperty("state", "offline")
-        self.connection_badge.style().unpolish(self.connection_badge)
-        self.connection_badge.style().polish(self.connection_badge)
-        self.sync_status.setText(f"No se pudo actualizar: {error}")
+    def _on_devices_failed(self, error: Exception):
+        self._on_refresh_finished()
+        if is_unauthorized(error):
+            self.on_session_expired()
+            return
+        self.sync_status.setText(f"No se pudo actualizar la lista: {friendly_error(error)}")
         if not self.devices:
             self.list.clear()
             self.list.addItem(QListWidgetItem("No se pudieron cargar los dispositivos."))
+        self.list_count.setText("")
 
     def _on_refresh_finished(self):
+        self._refreshing = False
         self.refresh_button.setEnabled(True)
-        self.refresh_worker = None
 
     def _render_device_list(self):
         selected_id = self.selected_device_id
@@ -556,11 +505,6 @@ class DashboardWindow(QWidget):
             self.devices.append(updated_device)
         self._render_device_list()
         self._update_summary()
-        self.connection_badge.setText("Sincronización activa")
-        self.connection_badge.setProperty("state", "online")
-        self.connection_badge.style().unpolish(self.connection_badge)
-        self.connection_badge.style().polish(self.connection_badge)
-        self.sync_status.setText(f"Telemetría actualizada a las {datetime.now():%H:%M:%S}")
         if updated_device.get("id") == self.selected_device_id:
             self._update_metric_bars(updated_device.get("telemetry") or {})
             self._render_selected_details(
@@ -601,16 +545,11 @@ class DashboardWindow(QWidget):
         self._render_selected_details(device, self.specs_cache.get(device_id))
 
     def _load_device_specs(self, device_id: str):
-        worker = DeviceSpecsWorker(self.specs_service, device_id, self)
-        worker.succeeded.connect(self._on_specs_loaded)
-        worker.failed.connect(self._on_specs_failed)
-        worker.finished.connect(
-            lambda worker=worker: self.specs_workers.remove(worker)
-            if worker in self.specs_workers
-            else None
+        run_in_background(
+            lambda: self.specs_service.get_specs(device_id),
+            lambda specs: self._on_specs_loaded(device_id, specs),
+            lambda error: self._on_specs_failed(device_id, error),
         )
-        self.specs_workers.append(worker)
-        worker.start()
 
     def _on_specs_loaded(self, device_id: str, specs):
         self.specs_loading.discard(device_id)
@@ -624,13 +563,13 @@ class DashboardWindow(QWidget):
             if device:
                 self._render_selected_details(device, specs)
 
-    def _on_specs_failed(self, device_id: str, error: str):
+    def _on_specs_failed(self, device_id: str, error: Exception):
         self.specs_loading.discard(device_id)
-        self.specs_errors[device_id] = error
+        if is_unauthorized(error):
+            self.on_session_expired()
+            return
+        self.specs_errors[device_id] = friendly_error(error)
         if device_id == self.selected_device_id:
-            self.details_subtitle.setText(
-                f"No se pudieron cargar las especificaciones: {error}"
-            )
             device = next(
                 (entry for entry in self.devices if entry.get("id") == device_id),
                 None,
@@ -736,30 +675,52 @@ class DashboardWindow(QWidget):
         if not QDesktopServices.openUrl(url):
             QMessageBox.warning(self, "No se pudo abrir el mapa", "Revisa la aplicación predeterminada del navegador.")
 
-    def start_update_service(self):
-        if not self.device_id:
-            self.sync_status.setText("Este equipo no está registrado; no se enviará telemetría.")
-            return
-        self.update_service = UpdateService(
-            self.devices_service,
-            self.device_id,
-            interval=30000,
-            location_sharing=self.location_sharing,
-            wifi_ssid_sharing=self.wifi_ssid_sharing,
-            parent=self,
-        )
-        self.update_service.heartbeat_received.connect(self.apply_heartbeat)
-        self.update_service.location_status.connect(self.location_status.setText)
-        self.update_service.update_failed.connect(self._on_heartbeat_failed)
-        self.update_service.start()
+    # ---- Estado del agente y vinculación ---------------------------------------------------
 
-    def _on_heartbeat_failed(self, error: str):
-        logging.error("Fallo en el heartbeat: %s", error)
-        self.connection_badge.setText("Sin conexión")
-        self.connection_badge.setProperty("state", "offline")
+    _AGENT_BADGES = {
+        "syncing": ("Este equipo: sincronizando", "online"),
+        "error": ("Este equipo: sin conexión", "offline"),
+        "unlinked": ("Este equipo: sin vincular", "offline"),
+        "stopped": ("Este equipo: detenido", ""),
+    }
+
+    def _on_agent_state(self, state: str, detail: str):
+        text, badge_state = self._AGENT_BADGES.get(state, ("", ""))
+        self.connection_badge.setText(text)
+        self.connection_badge.setToolTip(detail)
+        self.connection_badge.setProperty("state", badge_state)
         self.connection_badge.style().unpolish(self.connection_badge)
         self.connection_badge.style().polish(self.connection_badge)
-        self.sync_status.setText(f"No se pudo enviar telemetría: {error}")
+        if state == "syncing":
+            self.link_banner.hide()
+            self.sync_status.setText(
+                f"Estado de este equipo enviado a las {datetime.now():%H:%M:%S}"
+            )
+        elif state == "error":
+            self.sync_status.setText(f"No se pudo enviar el estado de este equipo. {detail}")
+
+    def set_this_device(self, device_id: str):
+        self.device_id = device_id
+        self.link_banner.hide()
+        self.refresh_devices()
+
+    def show_linking(self):
+        self.link_banner_text.setText("Vinculando este equipo con tu cuenta…")
+        self.link_banner_button.setEnabled(False)
+        self.link_banner.show()
+
+    def show_link_error(self, message: str):
+        self.link_banner_text.setText(f"No se pudo vincular este equipo: {message}")
+        self.link_banner_button.setText("Reintentar")
+        self.link_banner_button.setEnabled(True)
+        self.link_banner.show()
+
+    def show_unlinked(self, message: str):
+        self.device_id = None
+        self.link_banner_text.setText(message)
+        self.link_banner_button.setText("Vincular de nuevo")
+        self.link_banner_button.setEnabled(True)
+        self.link_banner.show()
 
     def set_location_sharing(self, enabled: bool):
         if enabled:
@@ -769,85 +730,66 @@ class DashboardWindow(QWidget):
                 self.location_checkbox.blockSignals(True)
                 self.location_checkbox.setChecked(False)
                 self.location_checkbox.blockSignals(False)
-                self.location_sharing.clear()
-                self.settings.setValue(self.location_setting_key, False)
+                self.preferences.location_sharing = False
                 self.location_status.setText(str(error))
                 return
 
-            self.location_sharing.set()
             self.location_status.setText(
                 "Ubicación activada. Se actualizará mientras el cliente esté abierto."
             )
         else:
-            self.location_sharing.clear()
             self.location_status.setText(
                 "Ubicación desactivada. La posición guardada se eliminará al sincronizar."
             )
-        self.settings.setValue(self.location_setting_key, enabled)
+        self.preferences.location_sharing = enabled
+        self.runtime.sync_now()
 
     def set_wifi_ssid_sharing(self, enabled: bool):
         if enabled:
-            self.wifi_ssid_sharing.set()
             self.wifi_ssid_status.setText(
                 "Se compartirá el nombre de la red Wi-Fi activa. No se envía la contraseña."
             )
         else:
-            self.wifi_ssid_sharing.clear()
             self.wifi_ssid_status.setText(
                 "El nombre de la red Wi-Fi dejará de compartirse en la próxima sincronización."
             )
-        self.settings.setValue(self.wifi_ssid_setting_key, enabled)
+        self.preferences.wifi_ssid_sharing = enabled
+        self.runtime.sync_now()
 
     def handle_logout(self):
-        self._logout_requested = True
-        if self.update_service:
-            self.update_service.stop()
-        self.on_logout()
+        answer = QMessageBox.question(
+            self,
+            "Cerrar sesión",
+            "Al cerrar sesión, este equipo dejará de enviar su estado hasta que vuelvas a "
+            "iniciar sesión.\n\n¿Quieres continuar?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.on_logout()
 
-    def restore_from_tray(self):
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
-
-    def _on_tray_activated(self, reason):
-        if reason in (
-            QSystemTrayIcon.ActivationReason.Trigger,
-            QSystemTrayIcon.ActivationReason.DoubleClick,
+    def dispose(self):
+        """Cierra la ventana definitivamente (al cerrar sesión o salir)."""
+        self._disposed = True
+        self.refresh_timer.stop()
+        for signal, slot in (
+            (self.runtime.heartbeat_sent, self.apply_heartbeat),
+            (self.runtime.state_changed, self._on_agent_state),
+            (self.runtime.location_status, self.location_status.setText),
         ):
-            self.restore_from_tray()
-
-    def exit_application(self):
-        self._exit_requested = True
+            try:
+                signal.disconnect(slot)
+            except TypeError:
+                pass
         self.close()
+        self.deleteLater()
 
     def closeEvent(self, event):
-        if (
-            not self._logout_requested
-            and not self._exit_requested
-            and self.background_checkbox.isChecked()
-            and self.tray_icon
-        ):
+        if self._disposed:
+            event.accept()
+            return
+        if self.on_close():
             self.hide()
             event.ignore()
-            if not self._tray_notice_shown:
-                self.tray_icon.showMessage(
-                    "OurDevices sigue activo",
-                    "La sincronización continúa en segundo plano. Abre el icono de la bandeja para volver.",
-                    QSystemTrayIcon.MessageIcon.Information,
-                    4500,
-                )
-                self._tray_notice_shown = True
             return
-
-        if self.refresh_worker and self.refresh_worker.isRunning():
-            self.refresh_worker.wait(11000)
-        for worker in tuple(self.specs_workers):
-            if worker.isRunning():
-                worker.wait(11000)
-        if self.update_service:
-            self.update_service.stop()
-        if self.tray_icon:
-            self.tray_icon.hide()
         event.accept()
-        if not self._logout_requested:
-            QApplication.quit()

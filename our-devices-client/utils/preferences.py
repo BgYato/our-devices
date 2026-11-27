@@ -1,0 +1,61 @@
+"""Preferencias de este equipo, guardadas con QSettings."""
+
+from PyQt6.QtCore import QSettings
+
+_LOCATION = "privacy/locationSharing"
+_WIFI_SSID = "privacy/wifiSsidSharing"
+_RUN_IN_BACKGROUND = "behavior/runInBackgroundOnClose"
+
+
+class Preferences:
+    def __init__(self):
+        self._settings = QSettings("OurDevices", "OurDevicesClient")
+        self._migrate_legacy_keys()
+
+    def _migrate_legacy_keys(self) -> None:
+        # Antes la privacidad se guardaba por usuario ("locationSharing/<userId>"); ahora es
+        # del equipo, porque el agente reporta aunque no haya una sesión abierta.
+        for legacy_group, key in (("locationSharing", _LOCATION), ("wifiSsidSharing", _WIFI_SSID)):
+            if self._settings.contains(key):
+                continue
+            self._settings.beginGroup(legacy_group)
+            enabled = any(
+                self._settings.value(child, False, type=bool) for child in self._settings.childKeys()
+            )
+            self._settings.endGroup()
+            if enabled:
+                self._settings.setValue(key, True)
+        if not self._settings.contains(_RUN_IN_BACKGROUND) and self._settings.contains(
+            "runInBackgroundOnClose"
+        ):
+            self._settings.setValue(
+                _RUN_IN_BACKGROUND, self._settings.value("runInBackgroundOnClose", type=bool)
+            )
+
+    def _get(self, key: str, default: bool) -> bool:
+        return bool(self._settings.value(key, default, type=bool))
+
+    @property
+    def location_sharing(self) -> bool:
+        return self._get(_LOCATION, False)
+
+    @location_sharing.setter
+    def location_sharing(self, value: bool) -> None:
+        self._settings.setValue(_LOCATION, bool(value))
+
+    @property
+    def wifi_ssid_sharing(self) -> bool:
+        return self._get(_WIFI_SSID, False)
+
+    @wifi_ssid_sharing.setter
+    def wifi_ssid_sharing(self, value: bool) -> None:
+        self._settings.setValue(_WIFI_SSID, bool(value))
+
+    @property
+    def run_in_background(self) -> bool:
+        # Por defecto sí: es un agente de monitoreo; cerrar la ventana no debe apagarlo.
+        return self._get(_RUN_IN_BACKGROUND, True)
+
+    @run_in_background.setter
+    def run_in_background(self, value: bool) -> None:
+        self._settings.setValue(_RUN_IN_BACKGROUND, bool(value))

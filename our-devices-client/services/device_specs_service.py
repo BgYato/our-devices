@@ -1,7 +1,6 @@
 import logging
-import requests
 from typing import Any
-from services.api import ApiClient
+from services.api import ApiClient, ApiError
 
 
 class DeviceSpecsService:
@@ -23,8 +22,8 @@ class DeviceSpecsService:
             logging.info(f"Consultando especificaciones del dispositivo {device_id}")
             specs = self.api.get(endpoint)
             return specs or {}
-        except requests.HTTPError as e:
-            if e.response is not None and e.response.status_code == 404:
+        except ApiError as e:
+            if e.status == 404:
                 logging.info("No existen especificaciones para el dispositivo todavía.")
                 return None
             logging.error(f"Error obteniendo especificaciones de {device_id}: {e}")

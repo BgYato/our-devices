@@ -1,129 +1,246 @@
+from typing import Callable
+from urllib.parse import urlparse
+
+from PyQt6.QtCore import Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QAction, QDesktopServices
 from PyQt6.QtWidgets import (
-    QWidget,
+    QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QVBoxLayout,
-    QHBoxLayout,
-    QMessageBox,
+    QWidget,
 )
-from PyQt6.QtCore import pyqtSignal, Qt
-from pathlib import Path
-import requests
+
+from services.api import ApiError, friendly_error
+from ui.branding import brand_pixmap
+from ui.style import load_stylesheet
+from ui.tasks import run_in_background
 
 
 class LoginWindow(QWidget):
-    logged_in = pyqtSignal(dict, str)
+    # usuario, token, LinkResult | None, mensaje de error al vincular | None
+    logged_in = pyqtSignal(dict, str, object, object)
 
-    def __init__(self, auth_service):
+    def __init__(
+        self,
+        auth_service,
+        link_device: Callable,
+        agent_running: Callable[[], bool],
+        on_close: Callable[[], bool],
+        web_url: str = "",
+    ):
         super().__init__()
         self.auth_service = auth_service
-        self.setWindowTitle("OurDevices - Login")
-        self.resize(980, 600)
+        self._link_device = link_device
+        self._agent_running = agent_running
+        self._on_close = on_close
+        self._web_url = web_url.rstrip("/")
+        self._disposed = False
+        self._busy = False
+
+        self.setWindowTitle("OurDevices · Iniciar sesión")
         self.setMinimumSize(760, 520)
+        self.resize(960, 580)
+        self.setStyleSheet(load_stylesheet("login.qss"))
 
-        # Cargar estilos externos
-        style_path = Path(__file__).resolve().parents[1] / "assets" / "styles" / "login.qss"
-        self.setStyleSheet(style_path.read_text(encoding="utf-8"))
-
-        # Panel Izquierdo (logo/nombre)
-        self.left_panel = QWidget()
-        self.left_panel.setObjectName("leftPanel")
-        left_layout = QVBoxLayout()
-        left_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
+        # Panel izquierdo: marca
+        left_panel = QFrame()
+        left_panel.setObjectName("leftPanel")
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(40, 40, 40, 40)
+        left_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        logo = QLabel()
+        logo.setPixmap(brand_pixmap(64))
         title = QLabel("OurDevices")
         title.setObjectName("logoTitle")
-        subtitle = QLabel("Controla y gestiona tus dispositivos con facilidad")
+        subtitle = QLabel(
+            "Mantén a la vista el estado, el rendimiento y la ubicación de tus equipos."
+        )
         subtitle.setObjectName("logoSubtitle")
         subtitle.setWordWrap(True)
-
+        left_layout.addWidget(logo)
+        left_layout.addSpacing(16)
         left_layout.addWidget(title)
-        left_layout.addSpacing(8)
+        left_layout.addSpacing(6)
         left_layout.addWidget(subtitle)
-        self.left_panel.setLayout(left_layout)
 
-        # Panel Derecho (login form)
-        self.right_panel = QWidget()
-        self.right_panel.setObjectName("rightPanel")
-        form_layout = QVBoxLayout()
-        form_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        # Panel derecho: formulario
+        right_panel = QFrame()
+        right_panel.setObjectName("rightPanel")
+        form = QVBoxLayout(right_panel)
+        form.setContentsMargins(48, 40, 48, 32)
+        form.setSpacing(8)
+        form.setAlignment(Qt.AlignmentFlag.AlignVCenter)
 
-        self.lbl_id = QLabel("Correo o usuario")
+        heading = QLabel("Inicia sesión")
+        heading.setObjectName("formTitle")
+        caption = QLabel("Usa la misma cuenta de la web y la app móvil.")
+        caption.setObjectName("mutedText")
+        form.addWidget(heading)
+        form.addWidget(caption)
+        form.addSpacing(14)
+
+        self.notice = QLabel()
+        self.notice.setObjectName("noticeBanner")
+        self.notice.setWordWrap(True)
+        self.notice.hide()
+        form.addWidget(self.notice)
+
+        id_label = QLabel("Correo o nombre de usuario")
         self.input_id = QLineEdit()
-        self.input_id.setPlaceholderText("tu-correo@dominio.com o usuario")
+        self.input_id.setPlaceholderText("tu-correo@dominio.com")
+        id_label.setBuddy(self.input_id)
 
-        self.lbl_pw = QLabel("Contraseña")
+        pw_label = QLabel("Contraseña")
         self.input_pw = QLineEdit()
         self.input_pw.setEchoMode(QLineEdit.EchoMode.Password)
-        self.input_pw.setPlaceholderText("********")
+        self.input_pw.setPlaceholderText("Tu contraseña")
+        pw_label.setBuddy(self.input_pw)
+        self._toggle_pw = QAction("Mostrar", self.input_pw)
+        self._toggle_pw.setToolTip("Mostrar u ocultar la contraseña")
+        self._toggle_pw.triggered.connect(self._toggle_password)
+        self.input_pw.addAction(self._toggle_pw, QLineEdit.ActionPosition.TrailingPosition)
+
+        # Enter en cualquiera de los dos campos inicia sesión.
+        self.input_id.returnPressed.connect(self.handle_login)
+        self.input_pw.returnPressed.connect(self.handle_login)
+        self.input_id.textChanged.connect(self._clear_error)
+        self.input_pw.textChanged.connect(self._clear_error)
+
+        form.addWidget(id_label)
+        form.addWidget(self.input_id)
+        form.addSpacing(6)
+        form.addWidget(pw_label)
+        form.addWidget(self.input_pw)
+
+        self.error = QLabel()
+        self.error.setObjectName("errorText")
+        self.error.setWordWrap(True)
+        self.error.hide()
+        form.addSpacing(6)
+        form.addWidget(self.error)
 
         self.btn = QPushButton("Iniciar sesión")
-        self.btn.clicked.connect(self.handle_login)
+        self.btn.setObjectName("primaryButton")
         self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn.clicked.connect(self.handle_login)
+        form.addSpacing(10)
+        form.addWidget(self.btn)
 
-        self.loading = QLabel("")
-        self.loading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.progress = QLabel()
+        self.progress.setObjectName("mutedText")
+        self.progress.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        form.addWidget(self.progress)
 
-        form_layout.addWidget(self.lbl_id)
-        form_layout.addWidget(self.input_id)
-        form_layout.addWidget(self.lbl_pw)
-        form_layout.addWidget(self.input_pw)
-        form_layout.addSpacing(10)
-        form_layout.addWidget(self.btn)
-        form_layout.addSpacing(8)
-        form_layout.addWidget(self.loading)
-        self.right_panel.setLayout(form_layout)
+        if self._web_url:
+            register = QLabel(
+                f'¿No tienes cuenta? <a href="{self._web_url}/register">Créala en la web</a>'
+            )
+            register.setObjectName("linkText")
+            register.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            register.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+            register.linkActivated.connect(lambda url: QDesktopServices.openUrl(QUrl(url)))
+            form.addSpacing(8)
+            form.addWidget(register)
 
-        # Layout general
-        layout = QHBoxLayout()
-        layout.addWidget(self.left_panel, 2)
-        layout.addWidget(self.right_panel, 3)
-        self.setLayout(layout)
+        server = QLabel(f"Servidor: {urlparse(auth_service.api.base_url).netloc or auth_service.api.base_url}")
+        server.setObjectName("footnote")
+        server.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        form.addStretch(1)
+        form.addWidget(server)
 
-    # ----
-    def set_loading(self, is_loading: bool):
-        self.input_id.setDisabled(is_loading)
-        self.input_pw.setDisabled(is_loading)
-        self.btn.setDisabled(is_loading)
-        self.loading.setText("Conectando..." if is_loading else "")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(18)
+        layout.addWidget(left_panel, 2)
+        layout.addWidget(right_panel, 3)
 
-    def handle_login(self):
+        self.input_id.setFocus()
+
+    # ---- Estado ---------------------------------------------------------------------------
+
+    def set_notice(self, text: str | None) -> None:
+        self.notice.setText(text or "")
+        self.notice.setVisible(bool(text))
+
+    def _toggle_password(self) -> None:
+        hidden = self.input_pw.echoMode() == QLineEdit.EchoMode.Password
+        self.input_pw.setEchoMode(QLineEdit.EchoMode.Normal if hidden else QLineEdit.EchoMode.Password)
+        self._toggle_pw.setText("Ocultar" if hidden else "Mostrar")
+
+    def _show_error(self, message: str) -> None:
+        self.error.setText(message)
+        self.error.show()
+
+    def _clear_error(self) -> None:
+        self.error.hide()
+
+    def _set_busy(self, busy: bool, message: str = "") -> None:
+        self._busy = busy
+        self.input_id.setDisabled(busy)
+        self.input_pw.setDisabled(busy)
+        self.btn.setDisabled(busy)
+        self.btn.setText("Conectando…" if busy else "Iniciar sesión")
+        self.progress.setText(message)
+
+    # ---- Inicio de sesión -----------------------------------------------------------------
+
+    def handle_login(self) -> None:
+        if self._busy:
+            return
         identifier = self.input_id.text().strip()
         password = self.input_pw.text()
         if not identifier or not password:
-            QMessageBox.warning(self, "Ups", "Completa usuario y contraseña.")
+            self._show_error("Escribe tu correo o usuario y tu contraseña.")
+            (self.input_id if not identifier else self.input_pw).setFocus()
             return
 
-        try:
-            self.set_loading(True)
+        self._clear_error()
+        self._set_busy(True, "Verificando tu cuenta…")
+
+        def task():
             token = self.auth_service.login(identifier, password)
             user = self.auth_service.me()
-            self.set_loading(False)
-            self.logged_in.emit(user, token)
-        except requests.HTTPError as e:
-            self.set_loading(False)
-            response = e.response
+            # La vinculación no debe impedir entrar: si falla, el panel lo muestra y ofrece reintentar.
             try:
-                error_body = response.json() if response is not None else {}
-            except ValueError:
-                error_body = {}
-            description = str(
-                error_body.get("description") or error_body.get("message") or ""
-            )
-            credential_error = response is not None and response.status_code == 401
-            credential_error = credential_error or any(
-                word in description.lower()
-                for word in ("contraseña", "credenciales", "cuenta no encontrada")
-            )
-            message = (
-                "El usuario o la contraseña son incorrectos."
-                if credential_error
-                else description or "No se pudo validar el inicio de sesión."
-            )
-            QMessageBox.warning(self, "No se pudo iniciar sesión", message)
-        except Exception as e:
-            self.set_loading(False)
-            QMessageBox.critical(
-                self, "Error de conexión", f"No se pudo iniciar sesión.\n{e}"
-            )
+                link, link_error = self._link_device(), None
+            except Exception as error:  # noqa: BLE001
+                link, link_error = None, friendly_error(error)
+            return user, token, link, link_error
+
+        run_in_background(task, self._on_success, self._on_error)
+
+    def _on_success(self, result) -> None:
+        user, token, link, link_error = result
+        self._set_busy(False)
+        self.input_pw.clear()
+        self.logged_in.emit(user, token, link, link_error)
+
+    def _on_error(self, error: Exception) -> None:
+        self._set_busy(False)
+        if isinstance(error, ApiError) and error.status == 401:
+            message = "El correo, el usuario o la contraseña no son correctos."
+        else:
+            message = friendly_error(error)
+        self._show_error(message)
+        self.input_pw.selectAll()
+        self.input_pw.setFocus()
+
+    # ---- Ciclo de vida --------------------------------------------------------------------
+
+    def dispose(self) -> None:
+        self._disposed = True
+        self.close()
+        self.deleteLater()
+
+    def closeEvent(self, event):
+        if self._disposed:
+            event.accept()
+            return
+        if self._on_close():
+            self.hide()
+            event.ignore()
+            return
+        event.accept()

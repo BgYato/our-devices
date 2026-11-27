@@ -281,3 +281,14 @@ QScrollBar::add-line:vertical,
 QScrollBar::sub-line:vertical {
     height: 0;
 }
+
+QFrame#linkBanner {
+    background-color: rgba(245, 158, 11, 0.10);
+    border: 1px solid rgba(245, 158, 11, 0.40);
+    border-radius: 12px;
+}
+
+QLabel#linkBannerText {
+    background: transparent;
+    color: #fde68a;
+}
