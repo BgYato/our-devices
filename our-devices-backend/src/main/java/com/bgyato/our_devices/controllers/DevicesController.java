@@ -23,14 +23,14 @@ public class DevicesController {
     private final IDeviceService deviceService;
 
     @PostMapping("")
-    public ResponseEntity<DevicesResponseDTO> saveDevice(@RequestBody DevicesCreateDTO devicesCreateDTO,
+    public ResponseEntity<DevicesResponseDTO> saveDevice(@Valid @RequestBody DevicesCreateDTO devicesCreateDTO,
                                                          @AuthenticationPrincipal UserDetails user) {
         return ResponseEntity.status(HttpStatus.CREATED).body(deviceService.saveDevice(devicesCreateDTO, user.getUsername()));
     }
 
     @PutMapping("")
     public ResponseEntity<DevicesResponseDTO> updateDevice(@RequestParam String id,
-                                                           @RequestBody DevicesUpdateDTO devicesUpdateDTO,
+                                                           @Valid @RequestBody DevicesUpdateDTO devicesUpdateDTO,
                                                            @AuthenticationPrincipal UserDetails user) {
         return ResponseEntity.ok(deviceService.updateDevice(devicesUpdateDTO, id, user.getUsername()));
     }
