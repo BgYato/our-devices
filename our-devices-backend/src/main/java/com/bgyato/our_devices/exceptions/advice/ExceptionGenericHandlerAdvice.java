@@ -68,6 +68,14 @@ public class ExceptionGenericHandlerAdvice {
         return build(HttpStatus.TOO_EARLY, "1012", ex.getMessage(), ex);
     }
 
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ErrorInfo> handleTooManyRequests(TooManyRequestsException ex) {
+        ResponseEntity<ErrorInfo> body = build(HttpStatus.TOO_MANY_REQUESTS, "1014", ex.getMessage(), ex);
+        return ResponseEntity.status(body.getStatusCode())
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(body.getBody());
+    }
+
     @ExceptionHandler(InvalidFieldFormatException.class)
     public ResponseEntity<ErrorInfo> handleInvalidFieldFormatException(InvalidFieldFormatException ex) {
         return build(HttpStatus.BAD_REQUEST, "1013", ex.getMessage(), ex);
