@@ -22,6 +22,16 @@ function Test-PortInUse {
     return [bool](Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
 }
 
+function Get-EnvValue([string]$name) {
+    $envFile = Join-Path $root ".env"
+    if (-not (Test-Path $envFile)) { return $null }
+    $line = Get-Content $envFile | Where-Object { $_ -match "^\s*$name\s*=" } | Select-Object -Last 1
+    if (-not $line) { return $null }
+    $value = ($line -split "=", 2)[1].Trim().Trim('"').Trim("'")
+    if ($value) { return $value }
+    return $null
+}
+
 function Start-LocalDevelopment {
     $backendPath = Join-Path $root "our-devices-backend"
     $frontendPath = Join-Path $root "our-devices-frontend"
@@ -37,7 +47,14 @@ function Start-LocalDevelopment {
     if (Test-PortInUse 8080) {
         Write-Warning "El puerto 8080 ya esta en uso; no iniciare otro backend."
     }
+    elseif (-not (Get-EnvValue "JWT_KEY")) {
+        Write-Warning "JWT_KEY no esta configurada en el .env de la raiz; el backend no arranca sin ella."
+    }
     else {
+        # Start-Process hereda las variables de entorno de esta sesion.
+        $env:JWT_KEY = Get-EnvValue "JWT_KEY"
+        $adminEmails = Get-EnvValue "APP_ADMIN_EMAILS"
+        if ($adminEmails) { $env:APP_ADMIN_EMAILS = $adminEmails }
         Start-Process -FilePath "powershell.exe" -WorkingDirectory $backendPath -ArgumentList @(
             "-NoExit",
             "-Command",

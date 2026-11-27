@@ -75,7 +75,7 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
    [Convert]::ToBase64String($bytes)
    ```
 
-   Copia el resultado en `JWT_KEY`. No compartas ni subas `.env` al repositorio: contiene secretos.
+   Copia el resultado en `JWT_KEY`. La API no arranca si falta o tiene menos de 32 bytes. Genera otra contraseña distinta para `MYSQL_PASSWORD`: es la del usuario `MYSQL_USER` con el que se conecta la API (en lugar de `root`). Si quieres administrar el catálogo de tipos de dispositivo, pon tu correo en `APP_ADMIN_EMAILS`. No compartas ni subas `.env` al repositorio: contiene secretos.
 4. Construye e inicia la aplicación:
 
    ```powershell
@@ -91,6 +91,19 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
    ```
 
    Tu dominio servirá la web y la API bajo el mismo origen, usando HTTPS administrado por Cloudflare. Configura `api_url` del cliente de escritorio y `EXPO_PUBLIC_API_URL` de la app móvil con `https://tu-dominio`; así podrán llamar a la API aunque estén fuera de tu red. No configures un hostname público que apunte directamente a MySQL ni publiques el puerto 8080.
+
+#### Actualizar una instalación existente
+
+- **Usuario de MySQL:** MySQL solo crea `MYSQL_USER` cuando inicializa un volumen vacío. Si `mysql_data` ya existe y agregas `MYSQL_USER`/`MYSQL_PASSWORD` al `.env`, crea el usuario a mano antes de reiniciar la API (sin esas variables la API sigue usando `root`):
+
+  ```powershell
+  docker compose exec db mysql -uroot -p -e "CREATE USER 'our_devices'@'%' IDENTIFIED BY 'la-misma-MYSQL_PASSWORD'; GRANT ALL PRIVILEGES ON our_devices.* TO 'our_devices'@'%';"
+  docker compose up -d backend
+  ```
+
+- **Clave JWT:** la API ya no tiene clave de respaldo en el código. Si alguna vez corrió sin `JWT_KEY`, genera una nueva; todas las sesiones anteriores se cierran.
+- **Endpoints de cuenta:** el perfil se edita con `PUT /users/me`, la contraseña con `PUT /users/me/password` y la cuenta se elimina con `DELETE /users/me`. Ya no existen `GET /users` ni las rutas con `?id=`.
+- **Límite de intentos:** tras 5 contraseñas incorrectas para una cuenta (o 20 desde una misma IP) en 15 minutos, el login responde `429` hasta que pase la ventana.
 
 Para detener los contenedores, usa `docker compose down`. Los datos sobreviven en el volumen `mysql_data`; para eliminarlos permanentemente habría que borrar también ese volumen.
 
@@ -108,7 +121,7 @@ Si la política de ejecución de PowerShell bloquea el script, puedes permitirlo
 powershell -ExecutionPolicy Bypass -File .\admin.ps1
 ```
 
-La opción **Desarrollo local** abre ventanas separadas para el backend y el frontend. El backend usa la conexión local que ya está en `our-devices-backend/src/main/resources/application.yml` (`localhost:3306`, base `our_devices`, usuario `root`); asegúrate de que tu MySQL de Windows esté iniciado y que las credenciales coincidan. El frontend usa `http://localhost:8080` como API y queda en `http://localhost:5173`. Este modo no usa ni modifica la base de datos del volumen Docker.
+La opción **Desarrollo local** abre ventanas separadas para el backend y el frontend. El backend toma `JWT_KEY` (y `APP_ADMIN_EMAILS`, si existe) del `.env` de la raíz y no se inicia sin ella. El backend usa la conexión local que ya está en `our-devices-backend/src/main/resources/application.yml` (`localhost:3306`, base `our_devices`, usuario `root`); asegúrate de que tu MySQL de Windows esté iniciado y que las credenciales coincidan. El frontend usa `http://localhost:8080` como API y queda en `http://localhost:5173`. Este modo no usa ni modifica la base de datos del volumen Docker.
 
 Las demás opciones permiten iniciar, reconstruir, reiniciar, consultar logs o detener los contenedores. La opción de Cloudflare requiere el token en `CLOUDFLARE_TUNNEL_TOKEN` dentro del `.env` de la raíz. Detener Docker conserva `mysql_data`; no uses `docker compose down -v` salvo que quieras borrar permanentemente la base de datos de Docker.
 
