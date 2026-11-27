@@ -29,3 +29,16 @@ export const clearSession = () => {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
 };
+
+/** Usuario guardado al iniciar sesión; permite pintar el navbar sin esperar a /users/me. */
+export const getStoredUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY)) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveStoredUser = (user) => {
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
+};

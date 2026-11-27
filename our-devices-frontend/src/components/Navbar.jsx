@@ -1,8 +1,18 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import useCurrentUser from "../hooks/useCurrentUser";
+import { logout } from "../service/authService";
 import UserMenu from "./UserMenu";
 
-function Navbar({ user, onLogout }) {
+function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const user = useCurrentUser();
+  const navigate = useNavigate();
+
+  const onLogout = () => {
+    logout();
+    navigate("/login", { replace: true });
+  };
   const initials = (user?.firstName || user?.username || "U")
     .slice(0, 1)
     .toUpperCase();

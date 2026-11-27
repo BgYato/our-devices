@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import Navbar from "../components/Navbar";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
-import { getCurrentUser, logout } from "../service/authService";
 import {
   formatDateTime as formatDate,
   formatPercent,
@@ -91,7 +89,6 @@ export default function DeviceLocation() {
   const { deviceId } = useParams();
   const navigate = useNavigate();
   const [devices, setDevices] = useState([]);
-  const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [specs, setSpecs] = useState(null);
@@ -122,14 +119,6 @@ export default function DeviceLocation() {
 
   useEffect(() => {
     mounted.current = true;
-    getCurrentUser()
-      .then((currentUser) => {
-        if (mounted.current) setUser(currentUser);
-      })
-      .catch(() => {
-        if (mounted.current) setUser(null);
-      });
-
     return () => {
       mounted.current = false;
     };
@@ -170,11 +159,6 @@ export default function DeviceLocation() {
       active = false;
     };
   }, [selectedDeviceId]);
-
-  const handleLogout = () => {
-    logout();
-    navigate("/login", { replace: true });
-  };
 
   const selectDevice = (selectedDevice) => {
     navigate(`/dashboard/devices/${selectedDevice.id}/location`);
@@ -225,260 +209,257 @@ export default function DeviceLocation() {
     hasInfoValue(formatDate(telemetry?.locationCapturedAt));
 
   return (
-    <div className="min-h-screen bg-[#080e1a] text-slate-100">
-      <Navbar user={user} onLogout={handleLogout} />
-      <main className="mx-auto flex min-h-[calc(100vh-65px)] w-full max-w-[1900px] flex-col px-3 py-4 sm:px-5 lg:px-6">
-        <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <Link
-              to="/dashboard"
-              className="text-xs font-medium text-blue-300 transition hover:text-blue-200"
-            >
-              ← Volver al panel
-            </Link>
-            <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
-              Centro de dispositivos
-            </p>
-            <h1 className="mt-1 text-xl font-bold text-white sm:text-2xl">
-              {displayName}
-            </h1>
-          </div>
-          <button
-            type="button"
-            onClick={() => void refreshDevices()}
-            disabled={loading}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-blue-400/50 hover:bg-slate-800 disabled:opacity-50"
+    <main className="mx-auto flex min-h-[calc(100vh-65px)] w-full max-w-[1900px] flex-col px-3 py-4 sm:px-5 lg:px-6">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Link
+            to="/dashboard"
+            className="text-xs font-medium text-blue-300 transition hover:text-blue-200"
           >
-            {loading ? "Actualizando..." : "Actualizar"}
-          </button>
-        </header>
-
-        {errorMessage ? (
-          <p role="alert" className="mb-3 rounded-xl border border-amber-800/60 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">
-            {errorMessage}
+            ← Volver al panel
+          </Link>
+          <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300">
+            Centro de dispositivos
           </p>
-        ) : null}
+          <h1 className="mt-1 text-xl font-bold text-white sm:text-2xl">
+            {displayName}
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => void refreshDevices()}
+          disabled={loading}
+          className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-blue-400/50 hover:bg-slate-800 disabled:opacity-50"
+        >
+          {loading ? "Actualizando..." : "Actualizar"}
+        </button>
+      </header>
 
-        <section className="grid flex-1 gap-3 lg:h-[calc(100vh-190px)] lg:min-h-0 lg:flex-none lg:grid-cols-[250px_minmax(0,1fr)_320px]">
-          <aside className="min-h-0 max-h-[36vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-3 lg:max-h-none">
-            <div className="mb-4 px-1">
-              <h2 className="text-sm font-semibold text-white">Dispositivos</h2>
-              <p className="mt-1 text-xs text-slate-500">Selecciona un equipo para ver su estado.</p>
+      {errorMessage ? (
+        <p role="alert" className="mb-3 rounded-xl border border-amber-800/60 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">
+          {errorMessage}
+        </p>
+      ) : null}
+
+      <section className="grid flex-1 gap-3 lg:h-[calc(100vh-190px)] lg:min-h-0 lg:flex-none lg:grid-cols-[250px_minmax(0,1fr)_320px]">
+        <aside className="min-h-0 max-h-[36vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-3 lg:max-h-none">
+          <div className="mb-4 px-1">
+            <h2 className="text-sm font-semibold text-white">Dispositivos</h2>
+            <p className="mt-1 text-xs text-slate-500">Selecciona un equipo para ver su estado.</p>
+          </div>
+          {loading && devices.length === 0 ? (
+            <p className="px-1 text-sm text-slate-400">Cargando dispositivos...</p>
+          ) : devices.length === 0 ? (
+            <p className="px-1 text-sm text-slate-400">No hay dispositivos registrados.</p>
+          ) : (
+            <div className="space-y-5">
+              <DeviceList
+                title="En línea"
+                devices={onlineDevices}
+                selectedId={deviceId}
+                onSelect={selectDevice}
+                online
+              />
+              <DeviceList
+                title="Desconectados"
+                devices={offlineDevices}
+                selectedId={deviceId}
+                onSelect={selectDevice}
+                online={false}
+              />
             </div>
-            {loading && devices.length === 0 ? (
-              <p className="px-1 text-sm text-slate-400">Cargando dispositivos...</p>
-            ) : devices.length === 0 ? (
-              <p className="px-1 text-sm text-slate-400">No hay dispositivos registrados.</p>
-            ) : (
-              <div className="space-y-5">
-                <DeviceList
-                  title="En línea"
-                  devices={onlineDevices}
-                  selectedId={deviceId}
-                  onSelect={selectDevice}
-                  online
-                />
-                <DeviceList
-                  title="Desconectados"
-                  devices={offlineDevices}
-                  selectedId={deviceId}
-                  onSelect={selectDevice}
-                  online={false}
-                />
-              </div>
-            )}
-          </aside>
+          )}
+        </aside>
 
-          <section className="flex min-h-[48vh] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-xl shadow-black/20 lg:min-h-0">
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-              <div>
-                <p className="text-sm font-semibold text-slate-100">Ubicación</p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {hasLocation
-                    ? `Último reporte: ${formatDate(telemetry.locationCapturedAt)}`
-                    : "Mapa del dispositivo seleccionado"}
+        <section className="flex min-h-[48vh] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-xl shadow-black/20 lg:min-h-0">
+          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+            <div>
+              <p className="text-sm font-semibold text-slate-100">Ubicación</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {hasLocation
+                  ? `Último reporte: ${formatDate(telemetry.locationCapturedAt)}`
+                  : "Mapa del dispositivo seleccionado"}
+              </p>
+            </div>
+            {hasLocation ? (
+              <a
+                href={`https://www.openstreetmap.org/?mlat=${telemetry.latitude}&mlon=${telemetry.longitude}#map=16/${telemetry.latitude}/${telemetry.longitude}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-medium text-blue-300 transition hover:text-blue-200"
+              >
+                Abrir mapa
+              </a>
+            ) : null}
+          </div>
+          {mapUrl ? (
+            <iframe
+              key={mapUrl}
+              title={`Mapa interactivo de ${displayName}`}
+              src={mapUrl}
+              className="min-h-[44vh] w-full flex-1 border-0 lg:min-h-0"
+              loading="lazy"
+              allowFullScreen
+            />
+          ) : (
+            <div className="flex flex-1 items-center justify-center p-8 text-center">
+              <div className="max-w-sm">
+                <p className="text-base font-semibold text-slate-200">
+                  {loading ? "Cargando dispositivos..." : "Ubicación no disponible"}
+                </p>
+                <p className="mt-2 text-sm leading-6 text-slate-400">
+                  {device
+                    ? "Activa compartir ubicación en la app del dispositivo y espera a que envíe su próxima sincronización."
+                    : "Selecciona un dispositivo para consultar su ubicación y estado."}
                 </p>
               </div>
-              {hasLocation ? (
-                <a
-                  href={`https://www.openstreetmap.org/?mlat=${telemetry.latitude}&mlon=${telemetry.longitude}#map=16/${telemetry.latitude}/${telemetry.longitude}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-medium text-blue-300 transition hover:text-blue-200"
-                >
-                  Abrir mapa
-                </a>
-              ) : null}
             </div>
-            {mapUrl ? (
-              <iframe
-                key={mapUrl}
-                title={`Mapa interactivo de ${displayName}`}
-                src={mapUrl}
-                className="min-h-[44vh] w-full flex-1 border-0 lg:min-h-0"
-                loading="lazy"
-                allowFullScreen
-              />
-            ) : (
-              <div className="flex flex-1 items-center justify-center p-8 text-center">
-                <div className="max-w-sm">
-                  <p className="text-base font-semibold text-slate-200">
-                    {loading ? "Cargando dispositivos..." : "Ubicación no disponible"}
-                  </p>
-                  <p className="mt-2 text-sm leading-6 text-slate-400">
-                    {device
-                      ? "Activa compartir ubicación en la app del dispositivo y espera a que envíe su próxima sincronización."
-                      : "Selecciona un dispositivo para consultar su ubicación y estado."}
-                  </p>
-                </div>
-              </div>
-            )}
-            {locationIsStale ? (
-              <p role="status" className="border-t border-amber-900/70 bg-amber-950/30 px-4 py-2.5 text-xs text-amber-200">
-                La ubicación no se actualiza desde hace más de cinco minutos.
-              </p>
-            ) : null}
-            {lowLocationAccuracy ? (
-              <p role="status" className="border-t border-amber-900/70 bg-amber-950/30 px-4 py-2.5 text-xs text-amber-200">
-                Windows reporta una precisión aproximada de {Math.round(locationAccuracy / 1000)} km.
-                El marcador no debe interpretarse como una ubicación exacta.
-              </p>
-            ) : null}
-          </section>
-
-          <aside className="min-h-0 max-h-[52vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-4 lg:max-h-none">
-            {device ? (
-              <>
-                <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      {getDeviceType(device)}
-                    </p>
-                    <h2 className="mt-1 truncate text-base font-semibold text-white">{displayName}</h2>
-                  </div>
-                  <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${
-                    isOnline(device)
-                      ? "bg-emerald-400/10 text-emerald-300"
-                      : "bg-slate-800 text-slate-400"
-                  }`}>
-                    {isOnline(device) ? "En línea" : "Offline"}
-                  </span>
-                </div>
-
-                <section className="mt-4">
-                  <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
-                    Identificación
-                  </h3>
-                  <dl className="mt-1">
-                    <Info label="Nombre del sistema" value={device.name} />
-                    <Info label="Hostname" value={device.hostname} />
-                    <Info
-                      label="Sistema operativo"
-                      value={[device.osName, device.osVersion].filter(Boolean).join(" ")}
-                    />
-                    <Info label="Dirección IP" value={device.ipAddress} />
-                    <Info label="MAC" value={device.macAddress} />
-                    <Info label="Última señal" value={formatDate(device.lastSeen)} />
-                  </dl>
-                </section>
-
-                {resourcesInfoAvailable ? <section className="mt-4">
-                  <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
-                    Estado y recursos
-                  </h3>
-                  <dl className="mt-1">
-                    <Info
-                      label="CPU"
-                      value={formatPercent(telemetry?.cpuUsagePercent)}
-                    />
-                    <Info
-                      label="Memoria en uso"
-                      value={formatPercent(telemetry?.memoryUsagePercent)}
-                    />
-                    <Info
-                      label="Batería"
-                      value={formatPercent(batteryLevel)}
-                    />
-                    <Info label="Almacenamiento libre" value={formatStorage(telemetry?.freeStorageMB)} />
-                    <Info label="Almacenamiento total" value={formatStorage(telemetry?.totalStorageMB)} />
-                    <Info label="RAM total" value={formatStorage(telemetry?.totalMemoryMB)} />
-                    <Info
-                      label="Tipo de red"
-                      value={
-                        telemetry?.networkType
-                          ? `${telemetry.networkType}${telemetry.wifiSsid ? ` · ${telemetry.wifiSsid}` : ""}`
-                          : null
-                      }
-                    />
-                    <Info
-                      label="Volumen de audio"
-                      value={
-                        telemetry?.audioVolumePercent == null
-                          ? null
-                          : `${Math.round(telemetry.audioVolumePercent)}%${
-                              telemetry.audioMuted ? " · silenciado" : ""
-                            }`
-                      }
-                    />
-                  </dl>
-                </section> : null}
-
-                {specsLoading || specsError || hardwareInfoAvailable ? <section className="mt-4">
-                  <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
-                    Hardware
-                  </h3>
-                  {specsLoading ? (
-                    <p className="py-2 text-xs text-slate-500">Cargando especificaciones...</p>
-                  ) : specsError ? (
-                    <p role="alert" className="py-2 text-xs text-amber-300">{specsError}</p>
-                  ) : (
-                    <dl className="mt-1">
-                      <Info label="Procesador" value={specs?.cpuModel} />
-                      <Info label="Núcleos CPU" value={specs?.cpuCores} />
-                      <Info label="Gráficos" value={specs?.gpuModel} />
-                      <Info label="Arquitectura" value={specs?.architecture} />
-                      <Info label="Resolución" value={specs?.screenResolution} />
-                      <Info label="Versión del agente" value={specs?.lastUpdateVersion} />
-                    </dl>
-                  )}
-                </section> : null}
-
-                {locationInfoAvailable ? <section className="mt-4 border-t border-slate-800 pt-3">
-                  <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
-                    Ubicación compartida
-                  </h3>
-                  <dl className="mt-1">
-                    <Info
-                      label="Coordenadas"
-                      value={
-                        hasLocation
-                          ? `${telemetry.latitude.toFixed(5)}, ${telemetry.longitude.toFixed(5)}`
-                          : null
-                      }
-                    />
-                    <Info
-                      label="Precisión reportada"
-                      value={locationAccuracy == null ? null : `±${Math.round(locationAccuracy)} m`}
-                    />
-                    <Info
-                      label="Última ubicación"
-                      value={formatDate(telemetry?.locationCapturedAt)}
-                    />
-                  </dl>
-                  <p className="mt-3 text-[10px] leading-4 text-slate-500">
-                    La ubicación se comparte solo con el permiso y consentimiento del usuario.
-                    Mapa © OpenStreetMap contributors.
-                  </p>
-                </section> : null}
-              </>
-            ) : (
-              <p className="py-6 text-center text-sm text-slate-400">
-                {loading ? "Cargando información..." : "Selecciona un dispositivo para ver sus datos técnicos."}
-              </p>
-            )}
-          </aside>
+          )}
+          {locationIsStale ? (
+            <p role="status" className="border-t border-amber-900/70 bg-amber-950/30 px-4 py-2.5 text-xs text-amber-200">
+              La ubicación no se actualiza desde hace más de cinco minutos.
+            </p>
+          ) : null}
+          {lowLocationAccuracy ? (
+            <p role="status" className="border-t border-amber-900/70 bg-amber-950/30 px-4 py-2.5 text-xs text-amber-200">
+              Windows reporta una precisión aproximada de {Math.round(locationAccuracy / 1000)} km.
+              El marcador no debe interpretarse como una ubicación exacta.
+            </p>
+          ) : null}
         </section>
-      </main>
-    </div>
+
+        <aside className="min-h-0 max-h-[52vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/80 p-4 lg:max-h-none">
+          {device ? (
+            <>
+              <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    {getDeviceType(device)}
+                  </p>
+                  <h2 className="mt-1 truncate text-base font-semibold text-white">{displayName}</h2>
+                </div>
+                <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${
+                  isOnline(device)
+                    ? "bg-emerald-400/10 text-emerald-300"
+                    : "bg-slate-800 text-slate-400"
+                }`}>
+                  {isOnline(device) ? "En línea" : "Offline"}
+                </span>
+              </div>
+
+              <section className="mt-4">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                  Identificación
+                </h3>
+                <dl className="mt-1">
+                  <Info label="Nombre del sistema" value={device.name} />
+                  <Info label="Hostname" value={device.hostname} />
+                  <Info
+                    label="Sistema operativo"
+                    value={[device.osName, device.osVersion].filter(Boolean).join(" ")}
+                  />
+                  <Info label="Dirección IP" value={device.ipAddress} />
+                  <Info label="MAC" value={device.macAddress} />
+                  <Info label="Última señal" value={formatDate(device.lastSeen)} />
+                </dl>
+              </section>
+
+              {resourcesInfoAvailable ? <section className="mt-4">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                  Estado y recursos
+                </h3>
+                <dl className="mt-1">
+                  <Info
+                    label="CPU"
+                    value={formatPercent(telemetry?.cpuUsagePercent)}
+                  />
+                  <Info
+                    label="Memoria en uso"
+                    value={formatPercent(telemetry?.memoryUsagePercent)}
+                  />
+                  <Info
+                    label="Batería"
+                    value={formatPercent(batteryLevel)}
+                  />
+                  <Info label="Almacenamiento libre" value={formatStorage(telemetry?.freeStorageMB)} />
+                  <Info label="Almacenamiento total" value={formatStorage(telemetry?.totalStorageMB)} />
+                  <Info label="RAM total" value={formatStorage(telemetry?.totalMemoryMB)} />
+                  <Info
+                    label="Tipo de red"
+                    value={
+                      telemetry?.networkType
+                        ? `${telemetry.networkType}${telemetry.wifiSsid ? ` · ${telemetry.wifiSsid}` : ""}`
+                        : null
+                    }
+                  />
+                  <Info
+                    label="Volumen de audio"
+                    value={
+                      telemetry?.audioVolumePercent == null
+                        ? null
+                        : `${Math.round(telemetry.audioVolumePercent)}%${
+                            telemetry.audioMuted ? " · silenciado" : ""
+                          }`
+                    }
+                  />
+                </dl>
+              </section> : null}
+
+              {specsLoading || specsError || hardwareInfoAvailable ? <section className="mt-4">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                  Hardware
+                </h3>
+                {specsLoading ? (
+                  <p className="py-2 text-xs text-slate-500">Cargando especificaciones...</p>
+                ) : specsError ? (
+                  <p role="alert" className="py-2 text-xs text-amber-300">{specsError}</p>
+                ) : (
+                  <dl className="mt-1">
+                    <Info label="Procesador" value={specs?.cpuModel} />
+                    <Info label="Núcleos CPU" value={specs?.cpuCores} />
+                    <Info label="Gráficos" value={specs?.gpuModel} />
+                    <Info label="Arquitectura" value={specs?.architecture} />
+                    <Info label="Resolución" value={specs?.screenResolution} />
+                    <Info label="Versión del agente" value={specs?.lastUpdateVersion} />
+                  </dl>
+                )}
+              </section> : null}
+
+              {locationInfoAvailable ? <section className="mt-4 border-t border-slate-800 pt-3">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">
+                  Ubicación compartida
+                </h3>
+                <dl className="mt-1">
+                  <Info
+                    label="Coordenadas"
+                    value={
+                      hasLocation
+                        ? `${telemetry.latitude.toFixed(5)}, ${telemetry.longitude.toFixed(5)}`
+                        : null
+                    }
+                  />
+                  <Info
+                    label="Precisión reportada"
+                    value={locationAccuracy == null ? null : `±${Math.round(locationAccuracy)} m`}
+                  />
+                  <Info
+                    label="Última ubicación"
+                    value={formatDate(telemetry?.locationCapturedAt)}
+                  />
+                </dl>
+                <p className="mt-3 text-[10px] leading-4 text-slate-500">
+                  La ubicación se comparte solo con el permiso y consentimiento del usuario.
+                  Mapa © OpenStreetMap contributors.
+                </p>
+              </section> : null}
+            </>
+          ) : (
+            <p className="py-6 text-center text-sm text-slate-400">
+              {loading ? "Cargando información..." : "Selecciona un dispositivo para ver sus datos técnicos."}
+            </p>
+          )}
+        </aside>
+      </section>
+    </main>
   );
 }
