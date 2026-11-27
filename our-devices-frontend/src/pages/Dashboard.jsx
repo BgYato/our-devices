@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteDevice, getDevices } from "../service/deviceService";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import DevicesGrid from "../components/DevicesGrid";
 import { useToast } from "../context/ToastContext";
 import useVisiblePolling from "../hooks/useVisiblePolling";
@@ -8,13 +8,24 @@ import { getDeviceName, isOnline, sortDevices } from "../utils/device";
 
 const REFRESH_INTERVAL_MS = 10_000;
 
+function EmptyState() {
+  return (
+    <section className="rounded-2xl border border-dashed border-slate-700 bg-slate-900/50 px-6 py-12 text-center">
+      <h3 className="text-lg font-semibold text-white">Aún no tienes dispositivos</h3>
+      <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-400">
+        Instala el agente de escritorio o la app móvil e inicia sesión con esta misma cuenta.
+        El equipo se registra solo y aparecerá aquí en unos segundos.
+      </p>
+    </section>
+  );
+}
+
 function Dashboard() {
   const [devices, setDevices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [loadError, setLoadError] = useState("");
-  const navigate = useNavigate();
   const { addToast } = useToast();
   const requestInFlight = useRef(false);
   const mounted = useRef(true);
@@ -85,27 +96,27 @@ function Dashboard() {
             Consulta en un solo lugar la conexión, el rendimiento y la información de cada equipo.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="text-right text-xs text-slate-500">
-            <p>{refreshing ? "Sincronizando..." : "Sincronización web cada 5 s · agente cada 10 s"}</p>
-            <p className="mt-1">
-              {lastUpdated ? `Actualizado ${lastUpdated.toLocaleTimeString()}` : "Esperando datos"}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate("/dashboard/map")}
-            className="rounded-xl border border-cyan-800/70 bg-cyan-950/40 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition hover:border-cyan-500/60 hover:bg-cyan-950/70"
+        <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+          <p className="w-full text-xs text-slate-400 sm:w-auto sm:text-right" aria-live="polite">
+            {refreshing && !lastUpdated
+              ? "Sincronizando..."
+              : lastUpdated
+                ? `Actualizado a las ${lastUpdated.toLocaleTimeString()}`
+                : "Esperando datos"}
+          </p>
+          <Link
+            to="/dashboard/map"
+            className="flex-1 whitespace-nowrap rounded-xl border border-cyan-800/70 bg-cyan-950/40 px-4 py-2.5 text-center text-sm font-semibold text-cyan-200 transition hover:border-cyan-500/60 hover:bg-cyan-950/70 sm:flex-none"
           >
             Mapa general
-          </button>
+          </Link>
           <button
             type="button"
             onClick={refreshDeviceList}
             disabled={refreshing}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-blue-400/50 hover:bg-slate-700 disabled:opacity-50"
+            className="flex-1 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-blue-400/50 hover:bg-slate-700 disabled:opacity-50 sm:flex-none"
           >
-            Actualizar
+            {refreshing ? "Actualizando..." : "Actualizar"}
           </button>
         </div>
       </section>
@@ -156,6 +167,8 @@ function Dashboard() {
         <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-8 text-center text-slate-400">
           Cargando dispositivos...
         </div>
+      ) : devices.length === 0 ? (
+        loadError ? null : <EmptyState />
       ) : (
         <DevicesGrid
           devices={sortedDevices}
