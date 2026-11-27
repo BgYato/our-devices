@@ -1,6 +1,7 @@
 package com.bgyato.our_devices.config;
 
 import com.bgyato.our_devices.filter.JwtAuthenticationFilter;
+import com.bgyato.our_devices.security.SecurityErrorResponder;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -26,6 +27,7 @@ public class OPSecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final AuthenticationProvider authProvider;
+    private final SecurityErrorResponder securityErrorResponder;
 
     @Value("${app.cors.allowed-origins:http://localhost:5173}")
     private String allowedOrigins;
@@ -52,6 +54,10 @@ public class OPSecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/users").permitAll()
                         .requestMatchers("/auth/**").permitAll()
                         .anyRequest().authenticated()
+                )
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(securityErrorResponder.authenticationEntryPoint())
+                        .accessDeniedHandler(securityErrorResponder.accessDeniedHandler())
                 )
                 .authenticationProvider(authProvider)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

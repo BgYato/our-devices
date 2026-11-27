@@ -1,5 +1,6 @@
 package com.bgyato.our_devices.services.impl;
 
+import com.bgyato.our_devices.exceptions.commons.JwtTokenErrorException;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -37,5 +38,17 @@ class JwtServiceImplTest {
 
         assertEquals("jane@example.com", service.getEmailFromToken(token));
         assertTrue(service.isTokenValid(token, user));
+    }
+
+    @Test
+    void rejectsTokensSignedWithAnotherKey() {
+        String foreign = new JwtServiceImpl(KEY_B).getToken(Map.of("email", "jane@example.com"), user);
+
+        assertThrows(JwtTokenErrorException.class, () -> new JwtServiceImpl(KEY_A).getEmailFromToken(foreign));
+    }
+
+    @Test
+    void rejectsMalformedTokens() {
+        assertThrows(JwtTokenErrorException.class, () -> new JwtServiceImpl(KEY_A).getEmailFromToken("not.a.jwt"));
     }
 }

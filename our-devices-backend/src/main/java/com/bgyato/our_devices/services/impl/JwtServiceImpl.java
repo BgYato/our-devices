@@ -4,6 +4,7 @@ import com.bgyato.our_devices.commons.constants.security.SecurityConstants;
 import com.bgyato.our_devices.exceptions.commons.JwtTokenErrorException;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -73,7 +74,7 @@ public class JwtServiceImpl {
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String username = getEmailFromToken(token);
-        return (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
+        return username != null && username.equals(userDetails.getUsername()) && !isTokenExpired(token);
     }
 
 
@@ -86,7 +87,9 @@ public class JwtServiceImpl {
                     .parseSignedClaims(token)
                     .getPayload();
         } catch (ExpiredJwtException e) {
-            throw new JwtTokenErrorException("Error con el token: "+e.getMessage());
+            throw new JwtTokenErrorException("El token expiró.");
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new JwtTokenErrorException("El token no es válido.");
         }
     }
 
