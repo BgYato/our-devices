@@ -3,6 +3,10 @@ import logging
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
+
+from PyQt6.QtCore import QUrl
+from PyQt6.QtGui import QDesktopServices
 
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
@@ -31,16 +35,9 @@ CONFIG = json.loads((CLIENT_DIR / "config.json").read_text(encoding="utf-8"))
 BASE_URL = os.environ.get("OURDEVICES_API_URL") or CONFIG["api_url"]
 WEB_URL = os.environ.get("OURDEVICES_WEB_URL") or CONFIG.get("web_url") or BASE_URL
 ENDPOINTS = CONFIG["endpoints"]
+SERVER_LABEL = urlparse(BASE_URL).netloc or BASE_URL
 
 logger = logging.getLogger("ourdevices")
-
-STATE_TOOLTIPS = {
-    "syncing": "Este equipo está enviando su estado.",
-    "error": "No se pudo enviar el estado; se reintentará.",
-    "unlinked": "Este equipo no está vinculado.",
-    "stopped": "Este equipo no está enviando su estado.",
-}
-
 
 class OurDevicesApp:
     """
@@ -51,8 +48,9 @@ class OurDevicesApp:
       - la credencial del equipo, con la que el agente sigue reportando aunque esa sesión expire.
     """
 
-    def __init__(self, qt_app: QApplication):
+    def __init__(self, qt_app: QApplication, start_in_background: bool = False):
         self.qt_app = qt_app
+        self.start_in_background = start_in_background
         self.preferences = Preferences()
         self.user_api = ApiClient(BASE_URL, scheme="Bearer")
         self.agent_api = ApiClient(BASE_URL, scheme="Device")
@@ -65,6 +63,8 @@ class OurDevicesApp:
 
         self.tray = TrayController()
         self.tray.open_requested.connect(self.show_main_window)
+        self.tray.open_web_requested.connect(lambda: QDesktopServices.openUrl(QUrl(f"{WEB_URL}/dashboard")))
+        self.tray.pause_toggled.connect(self.set_paused)
         self.tray.quit_requested.connect(self.quit)
 
         self.login_window: LoginWindow | None = None
@@ -78,6 +78,10 @@ class OurDevicesApp:
         credentials = agent_credentials.load()
         if credentials:
             self._start_agent(credentials["deviceId"], credentials["token"])
+            # Al iniciar con el sistema (--background) solo queda el icono de la bandeja.
+            if self.start_in_background and self.tray.available:
+                logger.info("Iniciado en segundo plano.")
+                return
 
         session = load_session()
         if session and session.get("user"):
@@ -92,14 +96,32 @@ class OurDevicesApp:
 
     def _start_agent(self, device_id: str, token: str) -> None:
         self.agent_api.set_token(token)
-        self.runtime.start(device_id)
+        if self.preferences.sync_paused:
+            self.runtime.mark_paused(device_id)
+        else:
+            self.runtime.start(device_id)
+
+    def set_paused(self, paused: bool) -> None:
+        if not self.runtime.device_id:
+            return
+        self.preferences.sync_paused = paused
+        if paused:
+            self.runtime.pause()
+        else:
+            self.runtime.resume()
 
     # ---- Ventanas -------------------------------------------------------------------------
 
     def show_main_window(self) -> None:
         window = self.dashboard or self.login_window
         if window is None:
-            self._show_login()
+            # Tras iniciar en segundo plano todavía no hay ventana.
+            session = load_session()
+            if session and session.get("user"):
+                self.user_api.set_token(session["token"])
+                self._open_dashboard(session["user"])
+            else:
+                self._show_login()
             return
         window.showNormal()
         window.raise_()
@@ -139,6 +161,8 @@ class OurDevicesApp:
             on_session_expired=self.handle_user_session_expired,
             on_link_requested=self.link_device,
             on_close=self._on_window_closed,
+            on_toggle_pause=self.set_paused,
+            server_label=SERVER_LABEL,
         )
         self.dashboard.resize(1180, 760)
         self.dashboard.show()
@@ -147,7 +171,8 @@ class OurDevicesApp:
         """Devuelve True si la ventana debe ocultarse (la app sigue en la bandeja)."""
         if self._quitting:
             return False
-        if self.tray.available and self.runtime.is_running() and self.preferences.run_in_background:
+        # Vinculado (enviando o en pausa): la app sigue en la bandeja.
+        if self.tray.available and self.runtime.device_id and self.preferences.run_in_background:
             self.tray.notify_running_in_background()
             return True
         self.quit()
@@ -179,6 +204,8 @@ class OurDevicesApp:
         run_in_background(lambda: link_this_device(self.devices, self.specs), self._on_linked, on_error)
 
     def _on_linked(self, link: LinkResult) -> None:
+        # Vincular es una acción explícita del usuario: reanuda el envío si estaba en pausa.
+        self.preferences.sync_paused = False
         credentials = agent_credentials.load()
         if credentials:
             self._start_agent(credentials["deviceId"], credentials["token"])
@@ -198,7 +225,8 @@ class OurDevicesApp:
 
     def logout(self) -> None:
         device_id = self.runtime.device_id
-        self.runtime.stop(send_disconnect=True)
+        self.runtime.reset()
+        self.preferences.sync_paused = False
         agent_credentials.clear()
         if device_id and self.user_api.token:
             # Con una copia de la sesión, que se borra a continuación.
@@ -214,12 +242,13 @@ class OurDevicesApp:
     def _on_credential_rejected(self, message: str) -> None:
         agent_credentials.clear()
         self.agent_api.set_token(None)
+        self.runtime.device_id = None
         self.tray.notify("Equipo desvinculado", message + " Abre OurDevices para vincularlo de nuevo.", warning=True)
         if self.dashboard:
             self.dashboard.show_unlinked(message)
 
     def _on_agent_state(self, state: str, detail: str) -> None:
-        self.tray.set_state(state, detail or STATE_TOOLTIPS.get(state, ""))
+        self.tray.set_state(state, detail)
 
     # ---- Salida ---------------------------------------------------------------------------
 
@@ -250,7 +279,7 @@ def main() -> None:
         logger.info("OurDevices ya estaba abierto; se mostró la ventana existente.")
         return
 
-    app = OurDevicesApp(qt_app)
+    app = OurDevicesApp(qt_app, start_in_background="--background" in sys.argv)
     instance.activation_requested.connect(app.show_main_window)
     try:
         app.start()

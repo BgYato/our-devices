@@ -5,6 +5,7 @@ from PyQt6.QtCore import QSettings
 _LOCATION = "privacy/locationSharing"
 _WIFI_SSID = "privacy/wifiSsidSharing"
 _RUN_IN_BACKGROUND = "behavior/runInBackgroundOnClose"
+_SYNC_PAUSED = "behavior/syncPaused"
 
 
 class Preferences:
@@ -59,3 +60,11 @@ class Preferences:
     @run_in_background.setter
     def run_in_background(self, value: bool) -> None:
         self._settings.setValue(_RUN_IN_BACKGROUND, bool(value))
+
+    @property
+    def sync_paused(self) -> bool:
+        return self._get(_SYNC_PAUSED, False)
+
+    @sync_paused.setter
+    def sync_paused(self, value: bool) -> None:
+        self._settings.setValue(_SYNC_PAUSED, bool(value))

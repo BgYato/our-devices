@@ -8,6 +8,8 @@ STATE_COLORS = {
     "error": "#f59e0b",
     "unlinked": "#f87171",
     "stopped": "#94a3b8",
+    "paused": "#94a3b8",
+    "starting": "#60a5fa",
 }
 
 

@@ -28,8 +28,9 @@ class AgentRuntime(QObject):
     Corre en un hilo daemon (no bloquea la interfaz ni el cierre de la app) y avisa con señales,
     que Qt entrega en el hilo principal.
 
-    Estados: "stopped", "syncing" (último envío correcto), "error" (falló el último envío, se
-    reintenta) y "unlinked" (la credencial fue rechazada: hay que vincular el equipo de nuevo).
+    Estados: "stopped", "starting", "syncing" (último envío correcto), "error" (falló el último envío, se
+    reintenta), "paused" (el usuario pausó el envío) y "unlinked" (la credencial fue rechazada:
+    hay que vincular el equipo de nuevo).
     """
 
     INTERVAL_SECONDS = 30
@@ -64,7 +65,29 @@ class AgentRuntime(QObject):
             target=self._run, args=(device_id, self._control), name="agent-heartbeat", daemon=True
         )
         self._thread.start()
+        self._set_state("starting", "Enviando el primer reporte…")
         logger.info("Agente iniciado para el equipo %s.", device_id)
+
+    def pause(self) -> None:
+        """Deja de enviar y avisa la desconexión para que la web lo muestre desconectado ya."""
+        self.stop(send_disconnect=True)
+        self._set_state("paused", "El envío está en pausa.")
+
+    def mark_paused(self, device_id: str) -> None:
+        """Al arrancar con la pausa guardada: el equipo está vinculado pero no envía."""
+        self.device_id = device_id
+        self._set_state("paused", "El envío está en pausa.")
+
+    def reset(self) -> None:
+        """Detiene el envío y olvida el equipo (al cerrar sesión)."""
+        self.stop(send_disconnect=True)
+        self.device_id = None
+        self.last_success = None
+        self._set_state("stopped", "")
+
+    def resume(self) -> None:
+        if self.device_id:
+            self.start(self.device_id)
 
     def sync_now(self) -> None:
         """Adelanta el próximo envío (por ejemplo, tras cambiar una opción de privacidad)."""

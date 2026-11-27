@@ -1,36 +1,154 @@
-import html
+"""
+Ventana principal. Está organizada alrededor de lo que hace la app en este PC:
+
+  1. «Este equipo»: si está enviando su estado, cuándo fue el último envío, qué comparte y
+     sus métricas.
+  2. «Mis otros dispositivos»: una lista compacta; el detalle completo vive en la web.
+  3. Configuración: privacidad, comportamiento y acerca de.
+"""
+
 import logging
 import platform
+import socket
 from datetime import datetime
-from urllib.parse import urlencode
 
 from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from services.api import friendly_error, is_unauthorized
 from services.location import LocationService, LocationUnavailableError
+from ui.branding import brand_pixmap
 from ui.style import load_stylesheet
 from ui.tasks import run_in_background
+from utils import autostart
+from utils.formatting import NETWORK_LABELS, format_gb, format_percent, format_relative
 from utils.paths import logs_dir
+from version import APP_VERSION
 
 logger = logging.getLogger(__name__)
 
 DEVICE_LIST_REFRESH_MS = 60_000
+RELATIVE_TIME_REFRESH_MS = 10_000
+
+# Texto, detalle por defecto y tono de la píldora de estado de «Este equipo».
+AGENT_STATES = {
+    "starting": ("Conectando…", "Enviando el primer reporte de este equipo.", "info"),
+    "syncing": ("Enviando su estado", "Tu cuenta ve este equipo en línea.", "ok"),
+    "error": ("Sin conexión", "No se pudo enviar el estado; se reintentará solo.", "warn"),
+    "paused": ("En pausa", "Este equipo no envía su estado y aparece desconectado.", "muted"),
+    "unlinked": ("Sin vincular", "Este equipo no está vinculado a tu cuenta.", "danger"),
+    "stopped": ("Detenido", "Este equipo no está enviando su estado.", "muted"),
+}
+
+
+def _label(text: str = "", name: str | None = None, wrap: bool = False) -> QLabel:
+    label = QLabel(text)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    if name:
+        label.setObjectName(name)
+    label.setWordWrap(wrap)
+    return label
+
+
+def _repolish(widget: QWidget) -> None:
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def _is_online(device: dict) -> bool:
+    status = device.get("status")
+    return status.lower() == "online" if isinstance(status, str) else bool(device.get("isOnline"))
+
+
+def _device_name(device: dict) -> str:
+    return device.get("customName") or device.get("name") or device.get("hostname") or "Sin nombre"
+
+
+class MetricTile(QFrame):
+    """Valor grande con barra (CPU, memoria, disco, batería)."""
+
+    def __init__(self, title: str):
+        super().__init__()
+        self.setObjectName("metricTile")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(6)
+        layout.addWidget(_label(title.upper(), "metricTitle"))
+        self.value = _label("—", "metricValue")
+        layout.addWidget(self.value)
+        self.caption = _label("", "metricCaption")
+        self.caption.hide()
+        layout.addWidget(self.caption)
+        self.bar = QProgressBar()
+        self.bar.setObjectName("metricBar")
+        self.bar.setRange(0, 100)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(6)
+        layout.addWidget(self.bar)
+
+    def set_value(self, text: str | None, percent: float | None = None, caption: str = "", warn_above=None):
+        self.value.setText(text or "Sin datos")
+        self.caption.setText(caption)
+        self.caption.setVisible(bool(caption))
+        self.bar.setValue(0 if percent is None else max(0, min(100, round(percent))))
+        high = warn_above is not None and percent is not None and percent >= warn_above
+        self.bar.setProperty("level", "high" if high else "")
+        _repolish(self.bar)
+
+
+class DeviceRow(QWidget):
+    """Fila de «Mis otros dispositivos»."""
+
+    def __init__(self, device: dict, on_open):
+        super().__init__()
+        self.setObjectName("deviceRow")
+        online = _is_online(device)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(12, 10, 10, 10)
+        layout.setSpacing(12)
+
+        dot = QLabel()
+        dot.setObjectName("statusDot")
+        dot.setProperty("online", online)
+        dot.setFixedSize(10, 10)
+        layout.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        type_label = device.get("deviceTypeName") or "Dispositivo"
+        status = (
+            "En línea"
+            if online
+            else f"Desconectado · {format_relative(device.get('lastSeen'), 'sin señal registrada')}"
+        )
+        text.addWidget(_label(_device_name(device), "rowTitle"))
+        text.addWidget(_label(f"{type_label} · {status}", "rowCaption"))
+        layout.addLayout(text, 1)
+
+        open_button = QPushButton("Ver en la web")
+        open_button.setObjectName("ghostButton")
+        open_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        open_button.clicked.connect(lambda: on_open(device))
+        layout.addWidget(open_button)
 
 
 class DashboardWindow(QWidget):
@@ -47,6 +165,8 @@ class DashboardWindow(QWidget):
         on_session_expired,
         on_link_requested,
         on_close,
+        on_toggle_pause=None,
+        server_label: str = "",
     ):
         super().__init__()
         self.user = user
@@ -55,369 +175,547 @@ class DashboardWindow(QWidget):
         self.runtime = runtime
         self.preferences = preferences
         self.web_url = web_url.rstrip("/")
+        self.server_label = server_label
         self._tray_available = tray_available
         self.on_logout = on_logout
         self.on_session_expired = on_session_expired
         self.on_link_requested = on_link_requested
+        self.on_toggle_pause = on_toggle_pause or (lambda paused: None)
         self.on_close = on_close
-        self.device_id = runtime.device_id
+
+        self.device_id: str | None = runtime.device_id
         self.devices: list[dict] = []
-        self.selected_device_id: str | None = None
+        self.this_device: dict | None = None
+        self.this_specs: dict | None = None
+        self._specs_requested_for: str | None = None
+        self._list_updated_at: datetime | None = None
         self._refreshing = False
         self._disposed = False
-        self.specs_cache: dict[str, dict | None] = {}
-        self.specs_loading: set[str] = set()
-        self.specs_errors: dict[str, str] = {}
 
-        self.setWindowTitle("OurDevices · Centro de control")
-        self.setMinimumSize(820, 600)
-        self.resize(1180, 760)
+        self.setWindowTitle("OurDevices")
+        self.setMinimumSize(900, 640)
+        self.resize(1180, 780)
         self.setStyleSheet(load_stylesheet("dashboard.qss"))
 
-        self._build_ui()
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 20, 24, 20)
+        root.setSpacing(16)
+        root.addWidget(self._build_header())
+        root.addWidget(self._build_link_banner())
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self._build_home_page())
+        self.pages.addWidget(self._build_settings_page())
+        root.addWidget(self.pages, 1)
 
-        runtime.heartbeat_sent.connect(self.apply_heartbeat)
+        runtime.heartbeat_sent.connect(self._on_heartbeat)
         runtime.state_changed.connect(self._on_agent_state)
-        runtime.location_status.connect(self.location_status.setText)
+        runtime.location_status.connect(self._on_location_status)
         self._on_agent_state(runtime.state, runtime.state_detail)
+        self._render_this_device()
 
-        # La lista de los demás equipos se refresca sola; este equipo llega por el agente.
         self.refresh_timer = QTimer(self)
         self.refresh_timer.timeout.connect(self._auto_refresh)
         self.refresh_timer.start(DEVICE_LIST_REFRESH_MS)
+        # Mantiene al día los «hace X min» sin pedir nada al servidor.
+        self.clock_timer = QTimer(self)
+        self.clock_timer.timeout.connect(self._refresh_relative_times)
+        self.clock_timer.start(RELATIVE_TIME_REFRESH_MS)
         self.refresh_devices()
 
-    def _build_ui(self):
-        root = QVBoxLayout(self)
-        root.setContentsMargins(26, 22, 26, 24)
-        root.setSpacing(18)
+    # ==== Construcción =====================================================================
 
+    def _build_header(self) -> QWidget:
         header = QFrame()
-        header.setObjectName("headerCard")
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(22, 18, 22, 18)
+        header.setObjectName("header")
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(18, 12, 14, 12)
+        layout.setSpacing(12)
 
-        initials = "".join(
-            name[:1]
-            for name in (self.user.get("firstName", ""), self.user.get("lastName", ""))
-            if name
-        ).upper() or "U"
-        avatar = QLabel(initials)
-        avatar.setObjectName("avatar")
-        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        avatar.setFixedSize(46, 46)
+        logo = QLabel()
+        logo.setPixmap(brand_pixmap(36))
+        layout.addWidget(logo)
+        brand = QVBoxLayout()
+        brand.setSpacing(0)
+        brand.addWidget(_label("OurDevices", "brandTitle"))
+        brand.addWidget(_label("Monitor de dispositivos", "brandCaption"))
+        layout.addLayout(brand)
+        layout.addStretch(1)
 
-        name = " ".join(
-            part for part in (self.user.get("firstName"), self.user.get("lastName")) if part
-        ) or self.user.get("username", "Usuario")
-        greeting = QLabel(f"Hola, {name}")
-        greeting.setObjectName("greeting")
-        greeting.setTextFormat(Qt.TextFormat.PlainText)
-        account = QLabel(f"@{self.user.get('username', '')}  ·  Centro de control")
-        account.setObjectName("mutedText")
-        account.setTextFormat(Qt.TextFormat.PlainText)
-
-        identity = QVBoxLayout()
-        identity.setSpacing(3)
-        identity.addWidget(greeting)
-        identity.addWidget(account)
-
-        self.connection_badge = QLabel("Conectando")
-        self.connection_badge.setObjectName("connectionBadge")
-        self.connection_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        self.refresh_button = QPushButton("↻  Actualizar")
-        self.refresh_button.setObjectName("secondaryButton")
-        self.refresh_button.clicked.connect(self.refresh_devices)
+        web_button = QPushButton("Abrir panel web")
+        web_button.setObjectName("secondaryButton")
+        web_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        web_button.clicked.connect(lambda: self._open_web("/dashboard"))
+        layout.addWidget(web_button)
 
         self.settings_button = QPushButton("Configuración")
         self.settings_button.setObjectName("secondaryButton")
+        self.settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_button.clicked.connect(self.show_settings)
+        layout.addWidget(self.settings_button)
 
-        logout_button = QPushButton("Cerrar sesión")
-        logout_button.setObjectName("logoutButton")
-        logout_button.clicked.connect(self.handle_logout)
+        full_name = " ".join(p for p in (self.user.get("firstName"), self.user.get("lastName")) if p)
+        account = QToolButton()
+        account.setObjectName("accountButton")
+        account.setText(f"{full_name or self.user.get('username', 'Mi cuenta')}  ▾")
+        account.setToolTip(self.user.get("email", ""))
+        account.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        account.setCursor(Qt.CursorShape.PointingHandCursor)
+        menu = QMenu(account)
+        identity = menu.addAction(self.user.get("email") or f"@{self.user.get('username', '')}")
+        identity.setEnabled(False)
+        menu.addAction("Mi cuenta en la web", lambda: self._open_web("/account"))
+        menu.addSeparator()
+        menu.addAction("Cerrar sesión", self.handle_logout)
+        account.setMenu(menu)
+        layout.addWidget(account)
+        return header
 
-        header_layout.addWidget(avatar)
-        header_layout.addLayout(identity)
-        header_layout.addStretch(1)
-        header_layout.addWidget(self.connection_badge)
-        header_layout.addWidget(self.refresh_button)
-        header_layout.addWidget(self.settings_button)
-        header_layout.addWidget(logout_button)
-        root.addWidget(header)
-
+    def _build_link_banner(self) -> QWidget:
         self.link_banner = QFrame()
-        self.link_banner.setObjectName("linkBanner")
-        banner_layout = QHBoxLayout(self.link_banner)
-        banner_layout.setContentsMargins(16, 10, 12, 10)
-        self.link_banner_text = QLabel()
-        self.link_banner_text.setObjectName("linkBannerText")
-        self.link_banner_text.setWordWrap(True)
+        self.link_banner.setObjectName("banner")
+        layout = QHBoxLayout(self.link_banner)
+        layout.setContentsMargins(16, 10, 12, 10)
+        self.link_banner_text = _label("", "bannerText", wrap=True)
         self.link_banner_button = QPushButton("Vincular este equipo")
         self.link_banner_button.setObjectName("secondaryButton")
         self.link_banner_button.clicked.connect(self.on_link_requested)
-        banner_layout.addWidget(self.link_banner_text, 1)
-        banner_layout.addWidget(self.link_banner_button)
+        layout.addWidget(self.link_banner_text, 1)
+        layout.addWidget(self.link_banner_button)
         self.link_banner.hide()
-        root.addWidget(self.link_banner)
+        return self.link_banner
 
-        self.pages = QStackedWidget()
-        root.addWidget(self.pages, 1)
-        dashboard_page = QWidget()
-        dashboard_layout = QVBoxLayout(dashboard_page)
-        dashboard_layout.setContentsMargins(0, 0, 0, 0)
-        dashboard_layout.setSpacing(18)
+    def _build_home_page(self) -> QWidget:
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
+        layout.addWidget(self._build_this_device_card(), 7)
+        layout.addWidget(self._build_other_devices_panel(), 5)
+        return page
 
-        overview = QHBoxLayout()
-        overview.setSpacing(12)
-        self.total_count = self._summary_card("DISPOSITIVOS", "—", "registrados", "blue")
-        self.online_count = self._summary_card("EN LÍNEA", "—", "conectados ahora", "green")
-        self.offline_count = self._summary_card("DESCONECTADOS", "—", "sin señal reciente", "amber")
-        overview.addWidget(self.total_count)
-        overview.addWidget(self.online_count)
-        overview.addWidget(self.offline_count)
-        dashboard_layout.addLayout(overview)
+    def _build_this_device_card(self) -> QWidget:
+        card = QFrame()
+        card.setObjectName("card")
+        outer = QVBoxLayout(card)
+        outer.setContentsMargins(0, 0, 0, 0)
 
-        workspace = QHBoxLayout()
-        workspace.setSpacing(16)
+        scroll = QScrollArea()
+        scroll.setObjectName("plainScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        body.setObjectName("cardBody")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(14)
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
 
-        list_panel = QFrame()
-        list_panel.setObjectName("panel")
-        list_layout = QVBoxLayout(list_panel)
-        list_layout.setContentsMargins(18, 18, 18, 18)
-        list_layout.setSpacing(12)
+        layout.addWidget(_label("ESTE EQUIPO", "eyebrow"))
 
-        list_heading = QHBoxLayout()
-        title = QLabel("Mis dispositivos")
-        title.setObjectName("panelTitle")
-        self.list_count = QLabel("Cargando…")
-        self.list_count.setObjectName("mutedText")
-        list_heading.addWidget(title)
-        list_heading.addStretch(1)
-        list_heading.addWidget(self.list_count)
-        list_layout.addLayout(list_heading)
+        title_row = QHBoxLayout()
+        title_box = QVBoxLayout()
+        title_box.setSpacing(2)
+        self.this_name = _label(socket.gethostname(), "heroTitle")
+        self.this_subtitle = _label("", "mutedText")
+        title_box.addWidget(self.this_name)
+        title_box.addWidget(self.this_subtitle)
+        title_row.addLayout(title_box, 1)
+        self.status_pill = _label("", "statusPill")
+        title_row.addWidget(self.status_pill, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(title_row)
+
+        # Estado del envío en una línea clara, con la acción de pausar al lado.
+        status_box = QFrame()
+        status_box.setObjectName("statusBox")
+        status_layout = QHBoxLayout(status_box)
+        status_layout.setContentsMargins(14, 12, 12, 12)
+        status_text = QVBoxLayout()
+        status_text.setSpacing(2)
+        self.status_detail = _label("", "statusDetail", wrap=True)
+        self.last_sent = _label("", "mutedText")
+        status_text.addWidget(self.status_detail)
+        status_text.addWidget(self.last_sent)
+        status_layout.addLayout(status_text, 1)
+        self.pause_button = QPushButton("Pausar envío")
+        self.pause_button.setObjectName("secondaryButton")
+        self.pause_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pause_button.clicked.connect(lambda: self.on_toggle_pause(self.runtime.state != "paused"))
+        status_layout.addWidget(self.pause_button)
+        layout.addWidget(status_box)
+
+        # Qué se comparte, con acceso directo a cambiarlo.
+        sharing_row = QHBoxLayout()
+        sharing_row.setSpacing(8)
+        sharing_row.addWidget(_label("Compartes:", "mutedText"))
+        self.location_chip = _label("", "chip")
+        self.wifi_chip = _label("", "chip")
+        sharing_row.addWidget(self.location_chip)
+        sharing_row.addWidget(self.wifi_chip)
+        sharing_row.addStretch(1)
+        change = QPushButton("Cambiar")
+        change.setObjectName("linkButton")
+        change.setCursor(Qt.CursorShape.PointingHandCursor)
+        change.clicked.connect(self.show_settings)
+        sharing_row.addWidget(change)
+        layout.addLayout(sharing_row)
+
+        metrics = QGridLayout()
+        metrics.setSpacing(10)
+        self.cpu_tile = MetricTile("Procesador")
+        self.memory_tile = MetricTile("Memoria")
+        self.storage_tile = MetricTile("Disco")
+        self.battery_tile = MetricTile("Batería")
+        for index, tile in enumerate((self.cpu_tile, self.memory_tile, self.storage_tile, self.battery_tile)):
+            metrics.addWidget(tile, 0, index)
+        layout.addLayout(metrics)
+
+        # Detalles como pares etiqueta/valor (antes era un bloque de HTML).
+        layout.addWidget(_label("DETALLES", "eyebrow"))
+        details = QFrame()
+        details.setObjectName("detailsGrid")
+        grid = QGridLayout(details)
+        grid.setContentsMargins(16, 12, 16, 12)
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        self.detail_values: dict[str, QLabel] = {}
+        fields = [
+            ("os", "Sistema"), ("ip", "Dirección IP"),
+            ("network", "Red"), ("location", "Ubicación"),
+            ("cpu_model", "Procesador"), ("gpu", "Gráficos"),
+            ("ram", "Memoria total"), ("screen", "Pantalla"),
+        ]
+        for index, (key, title) in enumerate(fields):
+            row, column = divmod(index, 2)
+            grid.addWidget(_label(title, "detailLabel"), row, column * 2, Qt.AlignmentFlag.AlignTop)
+            value = _label("—", "detailValue", wrap=True)
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.detail_values[key] = value
+            grid.addWidget(value, row, column * 2 + 1, Qt.AlignmentFlag.AlignTop)
+        layout.addWidget(details)
+
+        actions = QHBoxLayout()
+        self.view_web_button = QPushButton("Ver este equipo en la web")
+        self.view_web_button.setObjectName("primaryButton")
+        self.view_web_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.view_web_button.clicked.connect(self._open_this_device_in_web)
+        actions.addWidget(self.view_web_button)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+        layout.addStretch(1)
+        return card
+
+    def _build_other_devices_panel(self) -> QWidget:
+        panel = QFrame()
+        panel.setObjectName("card")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(20, 20, 20, 16)
+        layout.setSpacing(10)
+
+        heading = QHBoxLayout()
+        heading.addWidget(_label("Mis otros dispositivos", "panelTitle"))
+        heading.addStretch(1)
+        self.list_count = _label("", "mutedText")
+        heading.addWidget(self.list_count)
+        layout.addLayout(heading)
+
+        self.summary = _label("", "mutedText")
+        layout.addWidget(self.summary)
 
         self.search_input = QLineEdit()
         self.search_input.setObjectName("searchInput")
-        self.search_input.setPlaceholderText("Buscar por nombre, sistema o estado…")
+        self.search_input.setPlaceholderText("Buscar por nombre, tipo o estado…")
+        self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self._render_device_list)
-        list_layout.addWidget(self.search_input)
+        layout.addWidget(self.search_input)
 
         self.list = QListWidget()
         self.list.setObjectName("deviceList")
-        self.list.itemClicked.connect(self.show_device_details)
-        list_layout.addWidget(self.list, 1)
-
-        list_hint = QLabel("Selecciona un equipo para consultar sus métricas y detalles.")
-        list_hint.setObjectName("mutedText")
-        list_hint.setWordWrap(True)
-        list_layout.addWidget(list_hint)
-
-        detail_panel = QFrame()
-        detail_panel.setObjectName("panel")
-        detail_layout = QVBoxLayout(detail_panel)
-        detail_layout.setContentsMargins(20, 18, 20, 18)
-        detail_layout.setSpacing(12)
-
-        self.details_title = QLabel("Resumen del equipo")
-        self.details_title.setObjectName("panelTitle")
-        self.details_title.setTextFormat(Qt.TextFormat.PlainText)
-        self.details_subtitle = QLabel("Selecciona un dispositivo de la lista")
-        self.details_subtitle.setObjectName("mutedText")
-        self.details_subtitle.setTextFormat(Qt.TextFormat.PlainText)
-        self.details_subtitle.setWordWrap(True)
-        detail_layout.addWidget(self.details_title)
-        detail_layout.addWidget(self.details_subtitle)
-
-        self.details_card = QLabel("La información del dispositivo aparecerá aquí.")
-        self.details_card.setObjectName("detailsCard")
-        self.details_card.setTextFormat(Qt.TextFormat.RichText)
-        self.details_card.setWordWrap(True)
-        self.details_card.setAlignment(Qt.AlignmentFlag.AlignTop)
-        detail_layout.addWidget(self.details_card, 1)
-
-        metrics_heading = QLabel("Uso actual")
-        metrics_heading.setObjectName("sectionLabel")
-        detail_layout.addWidget(metrics_heading)
-        self.metric_values: dict[str, QLabel] = {}
-        self.metric_bars: dict[str, QProgressBar] = {}
-        for key, label in (
-            ("cpuUsagePercent", "Procesador"),
-            ("memoryUsagePercent", "Memoria RAM"),
-            ("batteryLevel", "Batería"),
-            ("audioVolumePercent", "Volumen de audio"),
-        ):
-            row = QHBoxLayout()
-            row.setSpacing(9)
-            metric_label = QLabel(label)
-            metric_label.setObjectName("metricLabel")
-            metric_label.setMinimumWidth(84)
-            metric_value = QLabel("Sin datos")
-            metric_value.setObjectName("metricValue")
-            metric_value.setMinimumWidth(62)
-            metric_value.setAlignment(Qt.AlignmentFlag.AlignRight)
-            progress = QProgressBar()
-            progress.setObjectName("metricBar")
-            progress.setRange(0, 100)
-            progress.setTextVisible(False)
-            progress.setFixedHeight(8)
-            self.metric_values[key] = metric_value
-            self.metric_bars[key] = progress
-            row.addWidget(metric_label)
-            row.addWidget(progress, 1)
-            row.addWidget(metric_value)
-            detail_layout.addLayout(row)
-
-        self.map_button = QPushButton("Abrir última ubicación en el mapa")
-        self.map_button.setObjectName("mapButton")
-        self.map_button.setEnabled(False)
-        self.map_button.clicked.connect(self.open_device_map)
-        detail_layout.addWidget(self.map_button)
-
-        workspace.addWidget(list_panel, 5)
-        workspace.addWidget(detail_panel, 6)
-        dashboard_layout.addLayout(workspace, 1)
+        self.list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        layout.addWidget(self.list, 1)
 
         footer = QHBoxLayout()
-        self.sync_status = QLabel("Preparando sincronización…")
-        self.sync_status.setObjectName("mutedText")
-        footer.addWidget(self.sync_status)
-        footer.addStretch(1)
-        dashboard_layout.addLayout(footer)
+        self.list_status = _label("", "footnote")
+        footer.addWidget(self.list_status, 1)
+        self.refresh_button = QPushButton("Actualizar")
+        self.refresh_button.setObjectName("linkButton")
+        self.refresh_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.refresh_button.clicked.connect(self.refresh_devices)
+        footer.addWidget(self.refresh_button)
+        layout.addLayout(footer)
+        return panel
 
-        self.pages.addWidget(dashboard_page)
-        self.pages.addWidget(self._build_settings_page())
+    def _settings_group(self, title: str, description: str = "") -> tuple[QFrame, QVBoxLayout]:
+        group = QFrame()
+        group.setObjectName("card")
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(8)
+        layout.addWidget(_label(title, "panelTitle"))
+        if description:
+            layout.addWidget(_label(description, "mutedText", wrap=True))
+        return group, layout
+
+    @staticmethod
+    def _option(layout: QVBoxLayout, text: str, checked: bool, enabled: bool, on_toggle):
+        checkbox = QCheckBox(text)
+        checkbox.setChecked(checked)
+        checkbox.setEnabled(enabled)
+        checkbox.toggled.connect(on_toggle)
+        hint = _label("", "optionHint", wrap=True)
+        layout.addSpacing(6)
+        layout.addWidget(checkbox)
+        layout.addWidget(hint)
+        return checkbox, hint
 
     def _build_settings_page(self) -> QWidget:
-        page = QFrame()
-        page.setObjectName("panel")
+        scroll = QScrollArea()
+        scroll.setObjectName("plainScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        page = QWidget()
+        page.setObjectName("settingsPage")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(24, 22, 24, 24)
+        layout.setContentsMargins(0, 0, 8, 0)
         layout.setSpacing(14)
+        scroll.setWidget(page)
 
-        heading = QHBoxLayout()
-        title = QLabel("Privacidad y permisos")
-        title.setObjectName("panelTitle")
-        back_button = QPushButton("Volver al panel")
-        back_button.setObjectName("secondaryButton")
-        back_button.clicked.connect(self.show_dashboard)
-        heading.addWidget(title)
-        heading.addStretch(1)
-        heading.addWidget(back_button)
-        layout.addLayout(heading)
+        top = QHBoxLayout()
+        back = QPushButton("← Volver")
+        back.setObjectName("linkButton")
+        back.setCursor(Qt.CursorShape.PointingHandCursor)
+        back.clicked.connect(self.show_home)
+        top.addWidget(back)
+        top.addStretch(1)
+        layout.addLayout(top)
+        layout.addWidget(_label("Configuración", "heroTitle"))
 
-        description = QLabel(
-            "Controla qué datos de este PC se comparten. La ubicación y el nombre de red "
-            "son opcionales e independientes."
-        )
-        description.setObjectName("mutedText")
-        description.setWordWrap(True)
-        layout.addWidget(description)
-
-        self.location_checkbox = QCheckBox("Compartir ubicación de este PC")
         windows = platform.system() == "Windows"
-        self.location_checkbox.setChecked(windows and self.preferences.location_sharing)
-        self.location_checkbox.setToolTip(
-            "La ubicación solo se obtiene y comparte cuando esta opción está activada."
-        )
-        self.location_checkbox.setEnabled(windows)
-        self.location_checkbox.toggled.connect(self.set_location_sharing)
-        layout.addWidget(self.location_checkbox)
 
-        self.location_status = QLabel(self._initial_location_status())
-        self.location_status.setObjectName("mutedText")
-        self.location_status.setWordWrap(True)
-        layout.addWidget(self.location_status)
-
-        self.wifi_ssid_checkbox = QCheckBox("Compartir el nombre de la red Wi-Fi")
-        self.wifi_ssid_checkbox.setChecked(windows and self.preferences.wifi_ssid_sharing)
-        self.wifi_ssid_checkbox.setEnabled(windows)
-        self.wifi_ssid_checkbox.setToolTip(
-            "El SSID se envía junto con la telemetría. No se comparte la contraseña."
+        privacy, privacy_layout = self._settings_group(
+            "Privacidad",
+            "Elige qué comparte este equipo con tu cuenta. Siempre se envían el estado de "
+            "conexión y las métricas de uso (procesador, memoria, disco y batería).",
         )
-        self.wifi_ssid_checkbox.toggled.connect(self.set_wifi_ssid_sharing)
-        layout.addWidget(self.wifi_ssid_checkbox)
-
-        self.wifi_ssid_status = QLabel(
-            "El nombre de la red no se comparte."
-            if not self.wifi_ssid_checkbox.isChecked()
-            else "El nombre de la red Wi-Fi se compartirá en la próxima sincronización."
+        self.location_checkbox, self.location_status = self._option(
+            privacy_layout, "Compartir la ubicación de este equipo",
+            windows and self.preferences.location_sharing, windows, self.set_location_sharing,
         )
-        self.wifi_ssid_status.setObjectName("mutedText")
-        self.wifi_ssid_status.setWordWrap(True)
-        layout.addWidget(self.wifi_ssid_status)
-
-        metrics_note = QLabel(
-            "El tipo de conexión y el volumen de audio se reportan automáticamente "
-            "cuando el sistema los permite."
+        self.wifi_checkbox, self.wifi_status = self._option(
+            privacy_layout, "Compartir el nombre de la red Wi-Fi",
+            windows and self.preferences.wifi_ssid_sharing, windows, self.set_wifi_ssid_sharing,
         )
-        metrics_note.setObjectName("settingsNote")
-        metrics_note.setWordWrap(True)
-        layout.addWidget(metrics_note)
+        if windows:
+            self.location_status.setText(
+                "Se actualiza en cada reporte." if self.preferences.location_sharing else "No se comparte."
+            )
+            self.wifi_status.setText(
+                "Se envía solo el nombre de la red, nunca su contraseña."
+                if self.preferences.wifi_ssid_sharing else "No se comparte."
+            )
+        else:
+            self.location_status.setText("Disponible solo en Windows.")
+            self.wifi_status.setText("Disponible solo en Windows.")
+        layout.addWidget(privacy)
 
-        self.background_checkbox = QCheckBox("Al cerrar, mantener en segundo plano")
-        self.background_checkbox.setObjectName("backgroundOption")
-        self.background_checkbox.setChecked(self.preferences.run_in_background)
-        self.background_checkbox.setEnabled(self._tray_available)
-        self.background_checkbox.setToolTip(
-            "La ventana se oculta en la bandeja del sistema y la sincronización continúa."
-            if self._tray_available
-            else "La bandeja del sistema no está disponible en este escritorio."
+        behavior, behavior_layout = self._settings_group(
+            "Comportamiento", "Cómo funciona OurDevices en este equipo."
         )
-        self.background_checkbox.toggled.connect(
-            lambda value: setattr(self.preferences, "run_in_background", value)
+        autostart_supported = autostart.is_supported()
+        self.autostart_checkbox, autostart_hint = self._option(
+            behavior_layout, "Iniciar OurDevices al encender el equipo",
+            autostart_supported and autostart.is_enabled(), autostart_supported, self.set_autostart,
         )
-        layout.addWidget(self.background_checkbox)
-        layout.addStretch(1)
+        autostart_hint.setText(
+            "Arranca en la bandeja del sistema, sin abrir la ventana."
+            if autostart_supported else "No disponible en este sistema."
+        )
+        self.background_checkbox, background_hint = self._option(
+            behavior_layout, "Al cerrar la ventana, seguir en la bandeja del sistema",
+            self.preferences.run_in_background, self._tray_available,
+            lambda value: setattr(self.preferences, "run_in_background", value),
+        )
+        background_hint.setText(
+            "Si lo desactivas, cerrar la ventana detiene el envío del estado."
+            if self._tray_available else "La bandeja del sistema no está disponible en este escritorio."
+        )
+        layout.addWidget(behavior)
 
+        about, about_layout = self._settings_group("Acerca de")
+        about_grid = QGridLayout()
+        about_grid.setHorizontalSpacing(24)
+        about_grid.setVerticalSpacing(6)
+        for row, (title, value) in enumerate((
+            ("Versión", APP_VERSION),
+            ("Servidor", self.server_label or "—"),
+            ("Cuenta", self.user.get("email") or self.user.get("username") or "—"),
+        )):
+            about_grid.addWidget(_label(title, "detailLabel"), row, 0)
+            about_grid.addWidget(_label(value, "detailValue"), row, 1)
+        about_grid.setColumnStretch(1, 1)
+        about_layout.addSpacing(4)
+        about_layout.addLayout(about_grid)
+        logs_row = QHBoxLayout()
         logs_button = QPushButton("Abrir carpeta de registros")
         logs_button.setObjectName("secondaryButton")
         logs_button.setToolTip("Útil si necesitas reportar un problema.")
-        logs_button.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(logs_dir())))
-        )
-        logs_row = QHBoxLayout()
+        logs_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(logs_dir()))))
         logs_row.addWidget(logs_button)
         logs_row.addStretch(1)
-        layout.addLayout(logs_row)
-        return page
+        about_layout.addSpacing(6)
+        about_layout.addLayout(logs_row)
+        layout.addWidget(about)
+        layout.addStretch(1)
+        return scroll
+
+    # ==== Navegación =======================================================================
 
     def show_settings(self):
         self.pages.setCurrentIndex(1)
+        self.settings_button.setEnabled(False)
 
-    def show_dashboard(self):
+    def show_home(self):
         self.pages.setCurrentIndex(0)
+        self.settings_button.setEnabled(True)
 
-    def _summary_card(self, heading: str, value: str, caption: str, accent: str) -> QFrame:
-        card = QFrame()
-        card.setObjectName(f"summaryCard_{accent}")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(17, 14, 17, 14)
-        layout.setSpacing(4)
-        title = QLabel(heading)
-        title.setObjectName("summaryHeading")
-        number = QLabel(value)
-        number.setObjectName("summaryValue")
-        description = QLabel(caption)
-        description.setObjectName("summaryCaption")
-        layout.addWidget(title)
-        layout.addWidget(number)
-        layout.addWidget(description)
-        card.value_label = number
-        return card
+    def _open_web(self, path: str):
+        if not QDesktopServices.openUrl(QUrl(f"{self.web_url}{path}")):
+            QMessageBox.warning(
+                self,
+                "No se pudo abrir el navegador",
+                "Revisa que tengas un navegador predeterminado configurado.",
+            )
 
-    def _initial_location_status(self) -> str:
-        if platform.system() != "Windows":
-            return "La ubicación nativa de escritorio está disponible en Windows."
+    def _open_this_device_in_web(self):
+        if self.device_id:
+            self._open_web(f"/dashboard/devices/{self.device_id}/location")
+
+    def _open_device_in_web(self, device: dict):
+        self._open_web(f"/dashboard/devices/{device.get('id')}/location")
+
+    # ==== Este equipo ======================================================================
+
+    def _on_agent_state(self, state: str, detail: str):
+        text, default_detail, tone = AGENT_STATES.get(state, AGENT_STATES["stopped"])
+        self.status_pill.setText(f"●  {text}")
+        self.status_pill.setProperty("tone", tone)
+        _repolish(self.status_pill)
+        self.status_detail.setText(detail if state in ("error", "unlinked") and detail else default_detail)
+        self.pause_button.setText("Reanudar envío" if state == "paused" else "Pausar envío")
+        self.pause_button.setVisible(state not in ("unlinked", "stopped"))
+        if state == "syncing":
+            self.link_banner.hide()
+        self._refresh_relative_times()
+
+    def _on_heartbeat(self, device: dict):
+        if device.get("id"):
+            self.device_id = device["id"]
+            self.this_device = device
+            for index, entry in enumerate(self.devices):
+                if entry.get("id") == device["id"]:
+                    self.devices[index] = device
+        self._render_this_device()
+
+    def _on_location_status(self, message: str):
         if self.preferences.location_sharing:
-            return "Ubicación activada. Esperando la primera actualización…"
-        return "La ubicación no se comparte."
+            self.location_status.setText(message)
 
-    @staticmethod
-    def _is_online(device: dict) -> bool:
-        status = device.get("status")
-        return status.lower() == "online" if isinstance(status, str) else bool(device.get("isOnline"))
+    def _render_this_device(self):
+        device = self.this_device or {}
+        telemetry = device.get("telemetry") or {}
+        if device:
+            self.this_name.setText(_device_name(device))
+            os_label = " ".join(p for p in (device.get("osName"), device.get("osVersion")) if p)
+            self.this_subtitle.setText(" · ".join(p for p in (device.get("deviceTypeName"), os_label) if p))
+        else:
+            self.this_subtitle.setText("Esperando el primer reporte…")
+
+        sharing_location = self.preferences.location_sharing
+        sharing_wifi = self.preferences.wifi_ssid_sharing
+        self.location_chip.setText("Ubicación: sí" if sharing_location else "Ubicación: no")
+        self.location_chip.setProperty("active", sharing_location)
+        self.wifi_chip.setText("Wi-Fi: sí" if sharing_wifi else "Wi-Fi: no")
+        self.wifi_chip.setProperty("active", sharing_wifi)
+        _repolish(self.location_chip)
+        _repolish(self.wifi_chip)
+
+        cpu, memory = telemetry.get("cpuUsagePercent"), telemetry.get("memoryUsagePercent")
+        self.cpu_tile.set_value(format_percent(cpu), cpu, warn_above=90)
+        self.memory_tile.set_value(format_percent(memory), memory, warn_above=90)
+        free, total = telemetry.get("freeStorageMB"), telemetry.get("totalStorageMB")
+        if free is not None and total:
+            used = 100 * (1 - free / total)
+            self.storage_tile.set_value(f"{format_gb(free)} libres", used, f"de {format_gb(total)}", warn_above=90)
+        else:
+            self.storage_tile.set_value(None)
+        battery = telemetry.get("batteryLevel", device.get("batteryLevel"))
+        # Los equipos de escritorio no tienen batería: mejor no mostrar «Sin datos».
+        self.battery_tile.setVisible(battery is not None)
+        if battery is not None:
+            self.battery_tile.set_value(format_percent(battery), battery)
+
+        specs = self.this_specs or {}
+        network = NETWORK_LABELS.get(telemetry.get("networkType"), telemetry.get("networkType"))
+        if network and telemetry.get("wifiSsid"):
+            network = f"{network} · {telemetry['wifiSsid']}"
+        latitude, longitude = telemetry.get("latitude"), telemetry.get("longitude")
+        if latitude is not None and longitude is not None:
+            location = f"{float(latitude):.4f}, {float(longitude):.4f}"
+        else:
+            location = "Esperando ubicación…" if sharing_location else "No se comparte"
+        cpu_model = specs.get("cpuModel")
+        if cpu_model and specs.get("cpuCores"):
+            cpu_model = f"{cpu_model} ({specs['cpuCores']} núcleos)"
+        values = {
+            "os": " ".join(p for p in (device.get("osName"), device.get("osVersion")) if p),
+            "ip": device.get("ipAddress"),
+            "network": network or ("Cableada o sin Wi-Fi" if telemetry else None),
+            "location": location,
+            "cpu_model": cpu_model,
+            "gpu": specs.get("gpuModel"),
+            "ram": format_gb(telemetry.get("totalMemoryMB")),
+            "screen": specs.get("screenResolution"),
+        }
+        for key, label in self.detail_values.items():
+            label.setText(values.get(key) or "—")
+
+        self.view_web_button.setEnabled(bool(self.device_id))
+        if self.device_id and self._specs_requested_for != self.device_id:
+            self._load_specs(self.device_id)
+
+    def _load_specs(self, device_id: str):
+        self._specs_requested_for = device_id
+
+        def on_loaded(specs):
+            if device_id == self.device_id:
+                self.this_specs = specs
+                self._render_this_device()
+
+        def on_error(error):
+            if is_unauthorized(error):
+                self.on_session_expired()
+            else:
+                logger.info("No se pudieron cargar las especificaciones: %s", error)
+
+        run_in_background(lambda: self.specs_service.get_specs(device_id), on_loaded, on_error)
+
+    def _refresh_relative_times(self):
+        state = self.runtime.state
+        if state == "paused":
+            self.last_sent.setText("Reanuda el envío para que tu cuenta lo vea en línea.")
+        elif self.runtime.last_success:
+            self.last_sent.setText(f"Último envío: {format_relative(self.runtime.last_success)}")
+        elif state in ("starting", "syncing", "error"):
+            self.last_sent.setText("Aún no se ha enviado ningún reporte.")
+        else:
+            self.last_sent.setText("")
+        if self._list_updated_at and not self._refreshing:
+            self.list_status.setText(f"Actualizado {format_relative(self._list_updated_at)}")
+
+    # ==== Mis otros dispositivos ===========================================================
 
     def _auto_refresh(self):
         if self.isVisible():
@@ -428,281 +726,77 @@ class DashboardWindow(QWidget):
             return
         self._refreshing = True
         self.refresh_button.setEnabled(False)
-        self.list_count.setText("Actualizando…")
-        run_in_background(
-            self.devices_service.list_mine, self._on_devices_loaded, self._on_devices_failed
-        )
+        self.list_status.setText("Actualizando…")
+        run_in_background(self.devices_service.list_mine, self._on_devices_loaded, self._on_devices_failed)
 
     def _on_devices_loaded(self, devices):
-        self._on_refresh_finished()
-        self.devices = devices
-        self._render_device_list()
-        self._update_summary()
-        self.sync_status.setText(f"Lista actualizada a las {datetime.now():%H:%M:%S}")
-        if self.selected_device_id:
-            self._show_selected_details()
-
-    def _on_devices_failed(self, error: Exception):
-        self._on_refresh_finished()
-        if is_unauthorized(error):
-            self.on_session_expired()
-            return
-        self.sync_status.setText(f"No se pudo actualizar la lista: {friendly_error(error)}")
-        if not self.devices:
-            self.list.clear()
-            self.list.addItem(QListWidgetItem("No se pudieron cargar los dispositivos."))
-        self.list_count.setText("")
-
-    def _on_refresh_finished(self):
         self._refreshing = False
         self.refresh_button.setEnabled(True)
-
-    def _render_device_list(self):
-        selected_id = self.selected_device_id
-        query = self.search_input.text().strip().casefold() if hasattr(self, "search_input") else ""
-        self.list.clear()
-        visible_devices = []
-        for device in self.devices:
-            name = device.get("customName") or device.get("name") or "Sin nombre"
-            os_label = " ".join(
-                part for part in (device.get("osName"), device.get("osVersion")) if part
-            )
-            status_label = "En línea" if self._is_online(device) else "Desconectado"
-            searchable = f"{name} {os_label} {device.get('deviceTypeName', '')} {status_label}".casefold()
-            if query and query not in searchable:
-                continue
-            visible_devices.append(device)
-            type_label = device.get("deviceTypeName") or "Dispositivo"
-            item = QListWidgetItem(f"{name}\n{type_label}  ·  {status_label}")
-            item.setData(Qt.ItemDataRole.UserRole, device.get("id"))
-            item.setToolTip(f"{name}\n{os_label or 'Sistema sin datos'}\n{status_label}")
-            item.setSizeHint(item.sizeHint())
-            self.list.addItem(item)
-            if device.get("id") == selected_id:
-                self.list.setCurrentItem(item)
-        self.list_count.setText(
-            f"{len(visible_devices)} de {len(self.devices)}"
-            if query
-            else f"{len(self.devices)} equipos"
-        )
-        if not self.devices:
-            self.list.addItem(QListWidgetItem("Aún no tienes dispositivos registrados."))
-        elif query and not visible_devices:
-            self.list.addItem(QListWidgetItem("No hay resultados para esa búsqueda."))
-
-    def _update_summary(self):
-        online = sum(1 for device in self.devices if self._is_online(device))
-        self.total_count.value_label.setText(str(len(self.devices)))
-        self.online_count.value_label.setText(str(online))
-        self.offline_count.value_label.setText(str(len(self.devices) - online))
-
-    def apply_heartbeat(self, updated_device: dict):
-        self.devices = [
-            updated_device if device.get("id") == updated_device.get("id") else device
-            for device in self.devices
-        ]
-        if not any(device.get("id") == updated_device.get("id") for device in self.devices):
-            self.devices.append(updated_device)
+        self.devices = devices
+        self._list_updated_at = datetime.now()
+        mine = next((d for d in devices if d.get("id") == self.device_id), None)
+        if mine and not self.this_device:
+            self.this_device = mine
+            self._render_this_device()
         self._render_device_list()
-        self._update_summary()
-        if updated_device.get("id") == self.selected_device_id:
-            self._update_metric_bars(updated_device.get("telemetry") or {})
-            self._render_selected_details(
-                updated_device, self.specs_cache.get(self.selected_device_id)
-            )
+        self._refresh_relative_times()
 
-    def _update_metric_bars(self, telemetry: dict):
-        for key, value_label in self.metric_values.items():
-            value = telemetry.get(key)
-            if value is None:
-                value_label.setText("Sin datos")
-                self.metric_bars[key].setValue(0)
-                continue
-            numeric_value = max(0, min(100, round(float(value))))
-            value_label.setText(f"{numeric_value}%")
-            self.metric_bars[key].setValue(numeric_value)
-
-    def show_device_details(self, item: QListWidgetItem):
-        device_id = item.data(Qt.ItemDataRole.UserRole)
-        if not device_id:
-            return
-        self.selected_device_id = device_id
-        self._show_selected_details()
-
-    def _show_selected_details(self):
-        device = next(
-            (entry for entry in self.devices if entry.get("id") == self.selected_device_id),
-            None,
-        )
-        if device is None:
-            return
-        device_id = device["id"]
-        if device_id not in self.specs_cache and device_id not in self.specs_loading:
-            self.specs_loading.add(device_id)
-            self._render_selected_details(device, None)
-            self._load_device_specs(device_id)
-            return
-        self._render_selected_details(device, self.specs_cache.get(device_id))
-
-    def _load_device_specs(self, device_id: str):
-        run_in_background(
-            lambda: self.specs_service.get_specs(device_id),
-            lambda specs: self._on_specs_loaded(device_id, specs),
-            lambda error: self._on_specs_failed(device_id, error),
-        )
-
-    def _on_specs_loaded(self, device_id: str, specs):
-        self.specs_loading.discard(device_id)
-        self.specs_errors.pop(device_id, None)
-        self.specs_cache[device_id] = specs
-        if device_id == self.selected_device_id:
-            device = next(
-                (entry for entry in self.devices if entry.get("id") == device_id),
-                None,
-            )
-            if device:
-                self._render_selected_details(device, specs)
-
-    def _on_specs_failed(self, device_id: str, error: Exception):
-        self.specs_loading.discard(device_id)
+    def _on_devices_failed(self, error: Exception):
+        self._refreshing = False
+        self.refresh_button.setEnabled(True)
         if is_unauthorized(error):
             self.on_session_expired()
             return
-        self.specs_errors[device_id] = friendly_error(error)
-        if device_id == self.selected_device_id:
-            device = next(
-                (entry for entry in self.devices if entry.get("id") == device_id),
-                None,
+        self.list_status.setText(f"No se pudo actualizar: {friendly_error(error)}")
+        if not self.devices:
+            self._show_list_message("No se pudieron cargar tus dispositivos.")
+
+    def _show_list_message(self, text: str):
+        self.list.clear()
+        item = QListWidgetItem(text)
+        item.setFlags(Qt.ItemFlag.NoItemFlags)
+        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.list.addItem(item)
+
+    def _render_device_list(self):
+        others = [d for d in self.devices if d.get("id") != self.device_id]
+        others.sort(key=lambda d: (not _is_online(d), _device_name(d).casefold()))
+        query = self.search_input.text().strip().casefold()
+        visible = []
+        for device in others:
+            status = "en línea" if _is_online(device) else "desconectado"
+            haystack = f"{_device_name(device)} {device.get('deviceTypeName', '')} {device.get('osName', '')} {status}"
+            if not query or query in haystack.casefold():
+                visible.append(device)
+
+        online = sum(1 for d in others if _is_online(d))
+        self.summary.setText(f"{online} en línea · {len(others) - online} desconectados" if others else "")
+        self.list_count.setText(f"{len(visible)} de {len(others)}" if query else "")
+
+        self.list.clear()
+        if not others:
+            self._show_list_message(
+                "Aún no tienes otros dispositivos.\nInstala OurDevices en otro equipo o la app en tu móvil."
             )
-            if device:
-                self._render_selected_details(device, None)
-
-    def _render_selected_details(self, device: dict, specs: dict | None):
-        telemetry = device.get("telemetry") or {}
-        name = device.get("customName") or device.get("name") or "Dispositivo"
-        os_label = " ".join(
-            part for part in (device.get("osName"), device.get("osVersion")) if part
-        ) or "Sistema sin datos"
-        online = self._is_online(device)
-        self.details_title.setText(name)
-        self.details_subtitle.setText(
-            f"{'En línea' if online else 'Desconectado'}  ·  "
-            f"{device.get('deviceTypeName') or 'Dispositivo'}  ·  {os_label}"
-        )
-        self._update_metric_bars(telemetry)
-
-        def safe(value, fallback="Sin datos"):
-            return html.escape(str(value)) if value not in (None, "") else fallback
-
-        storage_free = telemetry.get("freeStorageMB")
-        storage_total = telemetry.get("totalStorageMB")
-        storage_label = (
-            f"{storage_free / 1024:.1f} GB libres de {storage_total / 1024:.1f} GB"
-            if storage_free is not None and storage_total is not None
-            else "Sin datos"
-        )
-        ram = telemetry.get("totalMemoryMB")
-        ram_label = f"{ram / 1024:.1f} GB" if ram is not None else "Sin datos"
-        audio_volume = telemetry.get("audioVolumePercent")
-        audio_label = f"{audio_volume}%" if audio_volume is not None else "Sin datos"
-        audio_muted = telemetry.get("audioMuted")
-        if audio_muted is True:
-            audio_label += " (silenciado)"
-        network_type = telemetry.get("networkType")
-        network_label = {
-            "WIFI": "Wi-Fi",
-            "ETHERNET": "Ethernet",
-            "CELLULAR": "Celular",
-        }.get(network_type, network_type or "Sin datos")
-        wifi_ssid = telemetry.get("wifiSsid")
-        latitude = telemetry.get("latitude")
-        longitude = telemetry.get("longitude")
-        has_location = latitude is not None and longitude is not None
-        self.map_button.setEnabled(bool(has_location))
-        location_label = (
-            f"{float(latitude):.5f}, {float(longitude):.5f}"
-            if has_location
-            else "No compartida"
-        )
-        specs_block = ""
-        if specs:
-            specs_block = (
-                "<br><span class='section'>HARDWARE</span>"
-                f"<br><b>Procesador</b>　{safe(specs.get('cpuModel'))} "
-                f"({safe(specs.get('cpuCores', '?'))} núcleos)"
-                f"<br><b>Gráficos</b>　{safe(specs.get('gpuModel'))}"
-                f"<br><b>Arquitectura</b>　{safe(specs.get('architecture'))}"
-                f"<br><b>Resolución</b>　{safe(specs.get('screenResolution'))}"
-            )
-        elif self.selected_device_id in self.specs_loading:
-            specs_block = "<br><span class='muted'>Cargando especificaciones de hardware…</span>"
-        elif self.selected_device_id in self.specs_errors:
-            specs_block = (
-                "<br><span class='muted'>No se pudieron cargar las especificaciones.</span>"
-            )
-        else:
-            specs_block = "<br><span class='muted'>No hay especificaciones de hardware registradas.</span>"
-
-        self.details_card.setText(
-            "<html><body>"
-            "<span class='section'>ESTADO Y CONEXIÓN</span>"
-            f"<br><b>Estado</b>　{'En línea' if online else 'Desconectado'}"
-            f"<br><b>Última señal</b>　{safe(device.get('lastSeen'))}"
-            f"<br><b>Dirección IP</b>　{safe(device.get('ipAddress'))}"
-            "<br><br><span class='section'>TELEMETRÍA</span>"
-            f"<br><b>Tipo de red</b>　{safe(network_label)}"
-            f"<br><b>Red Wi-Fi</b>　{safe(wifi_ssid, 'No compartida')}"
-            f"<br><b>Volumen del sistema</b>　{safe(audio_label)}"
-            f"<br><b>Almacenamiento</b>　{storage_label}"
-            f"<br><b>Memoria RAM total</b>　{ram_label}"
-            f"<br><b>Ubicación</b>　{location_label}"
-            f"{specs_block}"
-            "</body></html>"
-        )
-
-    def open_device_map(self):
-        device = next(
-            (entry for entry in self.devices if entry.get("id") == self.selected_device_id),
-            None,
-        )
-        telemetry = (device or {}).get("telemetry") or {}
-        latitude, longitude = telemetry.get("latitude"), telemetry.get("longitude")
-        if latitude is None or longitude is None:
-            self.map_button.setEnabled(False)
             return
-        query = urlencode({"mlat": latitude, "mlon": longitude})
-        url = QUrl(f"https://www.openstreetmap.org/?{query}#map=16/{latitude}/{longitude}")
-        if not QDesktopServices.openUrl(url):
-            QMessageBox.warning(self, "No se pudo abrir el mapa", "Revisa la aplicación predeterminada del navegador.")
+        if not visible:
+            self._show_list_message("No hay resultados para esa búsqueda.")
+            return
+        for device in visible:
+            row = DeviceRow(device, self._open_device_in_web)
+            item = QListWidgetItem()
+            item.setSizeHint(row.sizeHint())
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.list.addItem(item)
+            self.list.setItemWidget(item, row)
 
-    # ---- Estado del agente y vinculación ---------------------------------------------------
-
-    _AGENT_BADGES = {
-        "syncing": ("Este equipo: sincronizando", "online"),
-        "error": ("Este equipo: sin conexión", "offline"),
-        "unlinked": ("Este equipo: sin vincular", "offline"),
-        "stopped": ("Este equipo: detenido", ""),
-    }
-
-    def _on_agent_state(self, state: str, detail: str):
-        text, badge_state = self._AGENT_BADGES.get(state, ("", ""))
-        self.connection_badge.setText(text)
-        self.connection_badge.setToolTip(detail)
-        self.connection_badge.setProperty("state", badge_state)
-        self.connection_badge.style().unpolish(self.connection_badge)
-        self.connection_badge.style().polish(self.connection_badge)
-        if state == "syncing":
-            self.link_banner.hide()
-            self.sync_status.setText(
-                f"Estado de este equipo enviado a las {datetime.now():%H:%M:%S}"
-            )
-        elif state == "error":
-            self.sync_status.setText(f"No se pudo enviar el estado de este equipo. {detail}")
+    # ==== Vinculación ======================================================================
 
     def set_this_device(self, device_id: str):
         self.device_id = device_id
         self.link_banner.hide()
         self.refresh_devices()
+        self._render_this_device()
 
     def show_linking(self):
         self.link_banner_text.setText("Vinculando este equipo con tu cuenta…")
@@ -710,17 +804,21 @@ class DashboardWindow(QWidget):
         self.link_banner.show()
 
     def show_link_error(self, message: str):
-        self.link_banner_text.setText(f"No se pudo vincular este equipo: {message}")
+        self.link_banner_text.setText(f"No se pudo vincular este equipo. {message}")
         self.link_banner_button.setText("Reintentar")
         self.link_banner_button.setEnabled(True)
         self.link_banner.show()
 
     def show_unlinked(self, message: str):
         self.device_id = None
+        self.this_device = None
         self.link_banner_text.setText(message)
         self.link_banner_button.setText("Vincular de nuevo")
         self.link_banner_button.setEnabled(True)
         self.link_banner.show()
+        self._render_this_device()
+
+    # ==== Configuración ====================================================================
 
     def set_location_sharing(self, enabled: bool):
         if enabled:
@@ -733,28 +831,33 @@ class DashboardWindow(QWidget):
                 self.preferences.location_sharing = False
                 self.location_status.setText(str(error))
                 return
-
-            self.location_status.setText(
-                "Ubicación activada. Se actualizará mientras el cliente esté abierto."
-            )
+            self.location_status.setText("Activada. Se enviará en el próximo reporte.")
         else:
-            self.location_status.setText(
-                "Ubicación desactivada. La posición guardada se eliminará al sincronizar."
-            )
+            self.location_status.setText("Desactivada. La última posición se borrará en el próximo reporte.")
         self.preferences.location_sharing = enabled
         self.runtime.sync_now()
+        self._render_this_device()
 
     def set_wifi_ssid_sharing(self, enabled: bool):
-        if enabled:
-            self.wifi_ssid_status.setText(
-                "Se compartirá el nombre de la red Wi-Fi activa. No se envía la contraseña."
-            )
-        else:
-            self.wifi_ssid_status.setText(
-                "El nombre de la red Wi-Fi dejará de compartirse en la próxima sincronización."
-            )
+        self.wifi_status.setText(
+            "Se envía solo el nombre de la red, nunca su contraseña."
+            if enabled else "Dejará de compartirse en el próximo reporte."
+        )
         self.preferences.wifi_ssid_sharing = enabled
         self.runtime.sync_now()
+        self._render_this_device()
+
+    def set_autostart(self, enabled: bool):
+        try:
+            autostart.set_enabled(enabled)
+        except OSError as error:
+            logger.warning("No se pudo cambiar el inicio automático: %s", error)
+            self.autostart_checkbox.blockSignals(True)
+            self.autostart_checkbox.setChecked(not enabled)
+            self.autostart_checkbox.blockSignals(False)
+            QMessageBox.warning(self, "Inicio automático", "No se pudo cambiar esta opción en el sistema.")
+
+    # ==== Sesión y ciclo de vida ===========================================================
 
     def handle_logout(self):
         answer = QMessageBox.question(
@@ -772,10 +875,11 @@ class DashboardWindow(QWidget):
         """Cierra la ventana definitivamente (al cerrar sesión o salir)."""
         self._disposed = True
         self.refresh_timer.stop()
+        self.clock_timer.stop()
         for signal, slot in (
-            (self.runtime.heartbeat_sent, self.apply_heartbeat),
+            (self.runtime.heartbeat_sent, self._on_heartbeat),
             (self.runtime.state_changed, self._on_agent_state),
-            (self.runtime.location_status, self.location_status.setText),
+            (self.runtime.location_status, self._on_location_status),
         ):
             try:
                 signal.disconnect(slot)
