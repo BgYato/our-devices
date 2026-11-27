@@ -5,6 +5,7 @@ import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
 import {
   formatDateTime as formatDate,
+  formatRelative,
   formatPercent,
   formatStorage,
   getBatteryLevel,
@@ -257,7 +258,7 @@ export default function DeviceLocation() {
               <p className="text-sm font-semibold text-slate-100">Ubicación</p>
               <p className="mt-0.5 text-xs text-slate-400">
                 {hasLocation
-                  ? `Último reporte: ${formatDate(telemetry.locationCapturedAt)}`
+                  ? `Último reporte: ${formatRelative(telemetry.locationCapturedAt)}`
                   : "Mapa del dispositivo seleccionado"}
               </p>
             </div>
@@ -345,7 +346,14 @@ export default function DeviceLocation() {
                   />
                   <Info label="Dirección IP" value={device.ipAddress} />
                   <Info label="MAC" value={device.macAddress} />
-                  <Info label="Última señal" value={formatDate(device.lastSeen)} />
+                  <Info
+                    label="Última señal"
+                    value={
+                      device.lastSeen
+                        ? `${formatRelative(device.lastSeen)} · ${formatDate(device.lastSeen)}`
+                        : null
+                    }
+                  />
                 </dl>
               </section>
 

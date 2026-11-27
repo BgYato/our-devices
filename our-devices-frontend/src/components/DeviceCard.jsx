@@ -1,5 +1,6 @@
 import {
   formatDateTime,
+  formatRelative,
   formatPercent,
   getBatteryLevel,
   getDeviceName,
@@ -13,7 +14,8 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
   const battery = getBatteryLevel(device);
   const displayName = getDeviceName(device);
   const deviceTypeName = getDeviceType(device);
-  const lastSeen = formatDateTime(device.lastSeen, "Sin conexión registrada");
+  const lastSeen = formatRelative(device.lastSeen, "sin conexión registrada");
+  const lastSeenExact = formatDateTime(device.lastSeen, "Sin conexión registrada");
   const metrics = [
     telemetry?.cpuUsagePercent != null
       ? { label: "CPU", value: formatPercent(telemetry.cpuUsagePercent) }
@@ -83,7 +85,7 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
       )}
 
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-slate-800 pt-3">
-        <p className="min-w-0 truncate text-[11px] text-slate-400" title={lastSeen}>
+        <p className="min-w-0 truncate text-[11px] text-slate-400" title={lastSeenExact}>
           Última señal: {lastSeen}
         </p>
       </div>

@@ -5,7 +5,7 @@ import DevicesGrid from "../components/DevicesGrid";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { useToast } from "../hooks/useToast";
 import useVisiblePolling from "../hooks/useVisiblePolling";
-import { getDeviceName, isOnline, sortDevices } from "../utils/device";
+import { formatTime, getDeviceName, isOnline, sortDevices } from "../utils/device";
 
 const REFRESH_INTERVAL_MS = 10_000;
 
@@ -107,7 +107,7 @@ function Dashboard() {
             {refreshing && !lastUpdated
               ? "Sincronizando..."
               : lastUpdated
-                ? `Actualizado a las ${lastUpdated.toLocaleTimeString()}`
+                ? `Actualizado a las ${formatTime(lastUpdated)}`
                 : "Esperando datos"}
           </p>
           <Link

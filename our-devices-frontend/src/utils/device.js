@@ -18,10 +18,41 @@ export const getDeviceType = (device) => {
   return getBatteryLevel(device) != null ? "Laptop" : "Escritorio";
 };
 
+// Formato fijo en español de Colombia, sin depender del idioma del navegador.
+export const LOCALE = "es-CO";
+
+const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+const timeFormat = new Intl.DateTimeFormat(LOCALE, { timeStyle: "medium" });
+const relativeFormat = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
+
+const toDate = (value) => {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
 export const formatDateTime = (value, fallback = "No disponible") => {
-  if (!value) return fallback;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleString();
+  const date = toDate(value);
+  return date ? dateTimeFormat.format(date) : fallback;
+};
+
+export const formatTime = (value, fallback = "") => {
+  const date = toDate(value);
+  return date ? timeFormat.format(date) : fallback;
+};
+
+/** "hace un momento", "hace 5 minutos", "hace 2 horas", "ayer"... y la fecha si pasó más de una semana. */
+export const formatRelative = (value, fallback = "No disponible", now = Date.now()) => {
+  const date = toDate(value);
+  if (!date) return fallback;
+  // Una fecha "futura" solo puede venir de relojes desfasados: se trata como ahora.
+  const seconds = Math.min(0, Math.round((date.getTime() - now) / 1000));
+  const abs = Math.abs(seconds);
+  if (abs < 45) return "hace un momento";
+  if (abs < 3600) return relativeFormat.format(Math.round(seconds / 60), "minute");
+  if (abs < 86_400) return relativeFormat.format(Math.round(seconds / 3600), "hour");
+  if (abs < 7 * 86_400) return relativeFormat.format(Math.round(seconds / 86_400), "day");
+  return dateTimeFormat.format(date);
 };
 
 export const formatStorage = (megabytes) =>
