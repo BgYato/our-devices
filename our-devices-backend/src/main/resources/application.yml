@@ -22,3 +22,8 @@ logging:
   level:
     org.springframework: INFO
     org.hibernate.SQL: DEBUG
+
+app:
+  jwt:
+    # Obligatoria: clave aleatoria Base64 de al menos 32 bytes.
+    key: ${JWT_KEY:}
