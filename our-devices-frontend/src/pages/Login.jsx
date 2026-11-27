@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { login } from "./service/authService";
-import LoadingButton from "./components/ui/LoadingButton";
-import { useToast } from "./context/ToastContext";
+import { login } from "../service/authService";
+import LoadingButton from "../components/ui/LoadingButton";
+import { useToast } from "../context/ToastContext";
 
-function App() {
+function Login() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -87,4 +87,4 @@ function App() {
   );
 }
 
-export default App;
+export default Login;

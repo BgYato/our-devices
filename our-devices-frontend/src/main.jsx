@@ -1,18 +1,20 @@
-import { StrictMode } from "react";
+import { StrictMode, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import NavigationBridge from "./components/NavigationBridge.jsx";
 import "./index.css";
-import App from "./App.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
+import PublicOnlyRoute from "./components/PublicOnlyRoute.jsx";
 import AppShell from "./components/AppShell.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
-import DeviceLocation from "./pages/DeviceLocation.jsx";
-import DeviceMap from "./pages/DeviceMap.jsx";
+import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
+import NotFound from "./pages/NotFound.jsx";
 import { ToastProvider } from "./context/ToastContext.jsx";
 
-document.title = "Our Devices";
+// Las páginas con mapa cargan Leaflet: se descargan solo cuando se visitan.
+const DeviceMap = lazy(() => import("./pages/DeviceMap.jsx"));
+const DeviceLocation = lazy(() => import("./pages/DeviceLocation.jsx"));
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
@@ -20,14 +22,14 @@ createRoot(document.getElementById("root")).render(
       <BrowserRouter>
         <NavigationBridge />
         <Routes>
-          {/* Ruta base manda a login */}
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          {/* Sin sesión, ProtectedRoute lleva al login */}
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
-          {/* Login */}
-          <Route path="/login" element={<App />} />
-          <Route path="/register" element={<Register />} />
+          <Route element={<PublicOnlyRoute />}>
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+          </Route>
 
-          {/* Ejemplo de ruta protegida */}
           <Route element={<ProtectedRoute />}>
             <Route element={<AppShell />}>
               <Route path="/dashboard" element={<Dashboard />} />
@@ -35,6 +37,8 @@ createRoot(document.getElementById("root")).render(
               <Route path="/dashboard/devices/:deviceId/location" element={<DeviceLocation />} />
             </Route>
           </Route>
+
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
     </ToastProvider>
