@@ -2,6 +2,9 @@ package com.bgyato.our_devices.services.impl;
 
 import com.bgyato.our_devices.models.dto.user.UsersCreateDTO;
 import com.bgyato.our_devices.models.dto.user.UsersResponseDTO;
+import com.bgyato.our_devices.models.dto.user.UsersUpdateDTO;
+import com.bgyato.our_devices.exceptions.commons.EntityAlreadyExistsException;
+import com.bgyato.our_devices.exceptions.commons.EntityNotFoundException;
 import com.bgyato.our_devices.models.entities.UserEntity;
 import com.bgyato.our_devices.repositories.IUserRepository;
 import org.junit.jupiter.api.Test;
@@ -12,7 +15,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.Optional;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -26,8 +32,6 @@ class UserServiceImplTest {
     private ModelMapper modelMapper;
     @Mock
     private PasswordEncoder passwordEncoder;
-    @Mock
-    private JwtServiceImpl jwtService;
 
     @InjectMocks
     private UserServiceImpl service;
@@ -55,5 +59,51 @@ class UserServiceImplTest {
         assertEquals("jane.doe", mapped.getUsername());
         assertEquals("encoded-password", mapped.getPassword());
         verify(userRepository).save(mapped);
+    }
+
+    @Test
+    void getUserByIdMapsTheEntityNotTheOptional() {
+        UserEntity entity = UserEntity.builder().id("u1").email("jane@example.com").build();
+        UsersResponseDTO response = new UsersResponseDTO();
+        when(userRepository.findByIdAndIsDeletedFalse("u1")).thenReturn(Optional.of(entity));
+        when(modelMapper.map(entity, UsersResponseDTO.class)).thenReturn(response);
+
+        assertEquals(response, service.getUserById("u1"));
+    }
+
+    @Test
+    void getUserByIdFailsForMissingUser() {
+        when(userRepository.findByIdAndIsDeletedFalse("missing")).thenReturn(Optional.empty());
+
+        assertThrows(EntityNotFoundException.class, () -> service.getUserById("missing"));
+    }
+
+    @Test
+    void updatesOnlyTheAuthenticatedUserAndNormalizesIdentifiers() {
+        UserEntity current = UserEntity.builder().id("u1").email("jane@example.com").username("jane").build();
+        when(userRepository.findByEmailAndIsDeletedFalse("jane@example.com")).thenReturn(Optional.of(current));
+        when(userRepository.existsByEmailAndIsDeletedFalse("new@example.com")).thenReturn(false);
+        when(userRepository.existsByUsernameAndIsDeletedFalse("new.jane")).thenReturn(false);
+
+        UsersUpdateDTO update = new UsersUpdateDTO(" New.Jane ", " Jane ", null, " NEW@Example.com ");
+        service.updateUser("jane@example.com", update);
+
+        assertEquals("new@example.com", current.getEmail());
+        assertEquals("new.jane", current.getUsername());
+        assertEquals("Jane", current.getFirstName());
+        verify(userRepository).save(current);
+        verify(userRepository, never()).findById(any());
+    }
+
+    @Test
+    void rejectsEmailAlreadyUsedByAnotherAccount() {
+        UserEntity current = UserEntity.builder().id("u1").email("jane@example.com").build();
+        when(userRepository.findByEmailAndIsDeletedFalse("jane@example.com")).thenReturn(Optional.of(current));
+        when(userRepository.existsByEmailAndIsDeletedFalse("taken@example.com")).thenReturn(true);
+
+        UsersUpdateDTO update = new UsersUpdateDTO(null, null, null, "Taken@Example.com");
+
+        assertThrows(EntityAlreadyExistsException.class, () -> service.updateUser("jane@example.com", update));
+        verify(userRepository, never()).save(any());
     }
 }
