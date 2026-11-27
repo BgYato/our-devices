@@ -53,6 +53,9 @@ public class OPSecurityConfig {
                 .authorizeHttpRequests(request -> request
                         .requestMatchers(HttpMethod.POST, "/users").permitAll()
                         .requestMatchers("/auth/**").permitAll()
+                        // El catálogo de tipos es global: cualquiera lo lee, solo ADMIN lo modifica.
+                        .requestMatchers(HttpMethod.GET, "/device-types", "/device-types/**").authenticated()
+                        .requestMatchers("/device-types", "/device-types/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(exceptions -> exceptions
