@@ -1,4 +1,5 @@
 import axiosInstance from "../config/axiosConfig";
+import { clearSession, saveSession } from "../utils/session";
 
 export const register = async (userData) => {
   try {
@@ -18,9 +19,7 @@ export const login = async (identifier, password) => {
 
     const { token, user } = response.data;
 
-    // Guardamos en localStorage
-    localStorage.setItem("token", token);
-    localStorage.setItem("userInfo", JSON.stringify(user));
+    saveSession(token, user);
 
     return response.data;
   } catch (error) {
@@ -38,6 +37,5 @@ export const getCurrentUser = async () => {
 };
 
 export const logout = () => {
-  localStorage.removeItem("token");
-  localStorage.removeItem("userInfo");
+  clearSession();
 };

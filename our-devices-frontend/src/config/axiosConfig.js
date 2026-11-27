@@ -1,6 +1,6 @@
-import { jwtDecode } from "jwt-decode";
-import { navigateTo } from "../utils/navigate";
 import axios from "axios";
+import { navigateTo } from "../utils/navigate";
+import { clearSession, getToken, hasValidSession } from "../utils/session";
 
 const axiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_URL,
@@ -9,73 +9,57 @@ const axiosInstance = axios.create({
   },
 });
 
-const getToken = () => localStorage.getItem("token");
-const getUserInfo = () => {
-  try {
-    return JSON.parse(localStorage.getItem("userInfo"));
-  } catch {
-    return null;
-  }
-};
-
-const isTokenExpired = (token) => {
-  try {
-    const decoded = jwtDecode(token);
-    const currentTime = Date.now() / 1000;
-    return decoded.exp ? decoded.exp < currentTime : false;
-  } catch {
-    return true;
-  }
-};
-
 const publicRoutes = [
   { method: "ANY", path: /^\/auth\/.*/ },
   { method: "POST", path: "/users" },
-  { method: "GET", path: /^\/users\/validate\/.+$/ },
-  { method: "POST", path: "/users/resend-validation" },
 ];
 
 const isPublicRoute = (config) => {
   const method = config.method?.toUpperCase();
-  const url = config.url?.replace(/^https?:\/\/[^/]+/, "");
+  const url = config.url?.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
 
   return publicRoutes.some((route) => {
     const methodMatches = route.method === "ANY" || route.method === method;
     const pathMatches =
-      typeof route.path === "string"
-        ? route.path === url
-        : route.path.test(url);
+      typeof route.path === "string" ? route.path === url : route.path.test(url);
     return methodMatches && pathMatches;
   });
 };
 
-let isRedirecting = false;
+/**
+ * Cierra la sesión local y lleva al login una sola vez, aunque varias peticiones
+ * fallen a la vez (el dashboard y el mapa consultan en paralelo).
+ */
+const expireSession = () => {
+  clearSession();
+  if (window.location.pathname !== "/login") {
+    navigateTo("/login", { replace: true, state: { sessionExpired: true } });
+  }
+};
 
-axiosInstance.interceptors.request.use(
-  (config) => {
-    const token = getToken();
-    const userInfo = getUserInfo();
-
-    if (!userInfo && !isPublicRoute(config) && !isRedirecting) {
-      isRedirecting = true;
-      navigateTo("/login");
-    }
-
-    if (token) {
-      if (isTokenExpired(token)) {
-        localStorage.removeItem("token");
-        if (!isPublicRoute(config) && !isRedirecting) {
-          isRedirecting = true;
-          navigateTo("/login", { state: { sessionExpired: true } });
-        }
-      } else if (!isPublicRoute(config)) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    }
-
+axiosInstance.interceptors.request.use((config) => {
+  if (isPublicRoute(config)) {
     return config;
-  },
-  (error) => Promise.reject(error)
+  }
+
+  if (!hasValidSession()) {
+    expireSession();
+    return Promise.reject(new axios.CanceledError("La sesión expiró."));
+  }
+
+  config.headers.Authorization = `Bearer ${getToken()}`;
+  return config;
+});
+
+axiosInstance.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    // 401 en una ruta protegida: token inválido, revocado o de un usuario eliminado.
+    if (error.response?.status === 401 && error.config && !isPublicRoute(error.config)) {
+      expireSession();
+    }
+    return Promise.reject(error);
+  }
 );
 
 export default axiosInstance;

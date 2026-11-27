@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { login } from "./service/authService";
 import LoadingButton from "./components/ui/LoadingButton";
 import { useToast } from "./context/ToastContext";
@@ -9,6 +9,8 @@ function App() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const sessionExpired = Boolean(location.state?.sessionExpired);
   const { addToast } = useToast();
 
   const handleSubmit = async (e) => {
@@ -32,6 +34,15 @@ function App() {
         <h1 className="text-3xl font-bold text-center text-blue-400 mb-8">
           Our Devices
         </h1>
+
+        {sessionExpired && (
+          <p
+            role="status"
+            className="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+          >
+            Tu sesión expiró. Inicia sesión de nuevo para continuar.
+          </p>
+        )}
 
         <form className="space-y-6" onSubmit={handleSubmit}>
           <div>
