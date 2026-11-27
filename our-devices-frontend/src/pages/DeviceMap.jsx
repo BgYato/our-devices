@@ -3,6 +3,7 @@ import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from "react-leaf
 import { Link, useNavigate } from "react-router-dom";
 import "leaflet/dist/leaflet.css";
 import Navbar from "../components/Navbar";
+import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDevices } from "../service/deviceService";
 import { getCurrentUser, logout } from "../service/authService";
 
@@ -133,13 +134,12 @@ function DeviceMap() {
         if (mounted.current) setUser(null);
       });
 
-    void refreshDevices();
-    const interval = window.setInterval(() => void refreshDevices(), 10_000);
     return () => {
       mounted.current = false;
-      window.clearInterval(interval);
     };
-  }, [refreshDevices]);
+  }, []);
+
+  useVisiblePolling(refreshDevices, 10_000);
 
   const locatedDevices = useMemo(
     () => devices.filter((device) => getLocation(device)),

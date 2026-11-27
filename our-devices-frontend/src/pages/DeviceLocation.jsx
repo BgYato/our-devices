@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
 import { getCurrentUser, logout } from "../service/authService";
 
@@ -140,13 +141,12 @@ export default function DeviceLocation() {
         if (mounted.current) setUser(null);
       });
 
-    void refreshDevices();
-    const interval = window.setInterval(() => void refreshDevices(), 10_000);
     return () => {
       mounted.current = false;
-      window.clearInterval(interval);
     };
-  }, [refreshDevices]);
+  }, []);
+
+  useVisiblePolling(refreshDevices, 10_000);
 
   const device = devices.find((entry) => entry.id === deviceId) || null;
   const selectedDeviceId = device?.id;
