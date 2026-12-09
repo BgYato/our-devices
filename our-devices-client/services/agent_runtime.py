@@ -131,11 +131,13 @@ class AgentRuntime(QObject):
                 if stop.is_set():
                     break
                 location_warning = response.pop("_locationWarning", None)
-                if share_location:
+                location_updated = response.pop("_locationUpdated", False)
+                if share_location and (location_warning or location_updated):
                     self.location_status.emit(
                         f"No se pudo leer la ubicación: {location_warning}"
                         if location_warning
-                        else "Ubicación compartida y actualizada."
+                        else f"Ubicación actualizada a las {datetime.now():%H:%M}. "
+                        "Se vuelve a leer cada 10 min o al cambiar de red."
                     )
                 self.last_success = datetime.now()
                 set_state("syncing", "")

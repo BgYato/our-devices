@@ -34,12 +34,24 @@ function getPhoneInfo() {
   };
 }
 
-async function getBatteryPercent(): Promise<number | null> {
+async function getBattery(): Promise<{
+  batteryLevel: number | null;
+  batteryCharging: boolean | null;
+}> {
   try {
-    const level = await Battery.getBatteryLevelAsync();
-    return level < 0 ? null : Math.round(level * 100);
+    const [level, state] = await Promise.all([
+      Battery.getBatteryLevelAsync(),
+      Battery.getBatteryStateAsync(),
+    ]);
+    return {
+      batteryLevel: level < 0 ? null : Math.round(level * 100),
+      batteryCharging:
+        state === Battery.BatteryState.UNKNOWN
+          ? null
+          : state === Battery.BatteryState.CHARGING || state === Battery.BatteryState.FULL,
+    };
   } catch {
-    return null;
+    return { batteryLevel: null, batteryCharging: null };
   }
 }
 
@@ -165,7 +177,7 @@ export async function sendForegroundHeartbeat(
     method: "POST",
     token,
     body: {
-      batteryLevel: await getBatteryPercent(),
+      ...(await getBattery()),
       cpuUsagePercent: null,
       memoryUsagePercent: null,
       freeStorageMB: storage.freeStorageMB,
@@ -202,7 +214,7 @@ export async function sendBackgroundHeartbeat(
     method: "POST",
     deviceToken,
     body: {
-      batteryLevel: await getBatteryPercent(),
+      ...(await getBattery()),
       networkType: await getNetworkType(),
       latitude: location.latitude,
       longitude: location.longitude,

@@ -69,6 +69,16 @@ def _label(text: str = "", name: str | None = None, wrap: bool = False) -> QLabe
     return label
 
 
+def _battery_caption(telemetry: dict) -> str:
+    if telemetry.get("batteryCharging"):
+        return "Cargando"
+    minutes = telemetry.get("batteryMinutesLeft")
+    if minutes is None:
+        return "Con batería" if telemetry.get("batteryCharging") is False else ""
+    hours, rest = divmod(int(minutes), 60)
+    return f"Quedan {hours} h {rest} min" if hours else f"Quedan {rest} min"
+
+
 def _repolish(widget: QWidget) -> None:
     widget.style().unpolish(widget)
     widget.style().polish(widget)
@@ -655,7 +665,9 @@ class DashboardWindow(QWidget):
         # Los equipos de escritorio no tienen batería: mejor no mostrar «Sin datos».
         self.battery_tile.setVisible(battery is not None)
         if battery is not None:
-            self.battery_tile.set_value(format_percent(battery), battery)
+            self.battery_tile.set_value(
+                format_percent(battery), battery, _battery_caption(telemetry)
+            )
 
         specs = self.this_specs or {}
         network = NETWORK_LABELS.get(telemetry.get("networkType"), telemetry.get("networkType"))
@@ -672,7 +684,7 @@ class DashboardWindow(QWidget):
         values = {
             "os": " ".join(p for p in (device.get("osName"), device.get("osVersion")) if p),
             "ip": device.get("ipAddress"),
-            "network": network or ("Cableada o sin Wi-Fi" if telemetry else None),
+            "network": network or ("Desconocida (VPN o red virtual)" if telemetry else None),
             "location": location,
             "cpu_model": cpu_model,
             "gpu": specs.get("gpuModel"),

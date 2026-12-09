@@ -212,19 +212,80 @@ class SystemInfo:
         wifi_connected, wifi_ssid = SystemInfo.get_wifi_info(
             share_ssid=share_wifi_ssid
         )
+        ip_address = SystemInfo.get_ip_address()
+        battery_charging, battery_minutes_left = SystemInfo._battery_state(battery)
         return {
-            "ipAddress": SystemInfo.get_ip_address(),
+            "ipAddress": ip_address,
             "batteryLevel": round(battery.percent) if battery is not None else None,
-            "cpuUsagePercent": psutil.cpu_percent(interval=0.1),
+            "batteryCharging": battery_charging,
+            "batteryMinutesLeft": battery_minutes_left,
+            "cpuUsagePercent": SystemInfo.get_cpu_usage(),
             "memoryUsagePercent": psutil.virtual_memory().percent,
             "freeStorageMB": free_storage,
             "totalStorageMB": total_storage,
-            "networkType": "WIFI" if wifi_connected else None,
+            "networkType": SystemInfo.get_network_type(ip_address, wifi_connected),
             "wifiSsid": wifi_ssid,
             "wifiSsidSharingEnabled": share_wifi_ssid,
             "audioVolumePercent": audio_volume,
             "audioMuted": audio_muted,
         }
+
+    _cpu_primed = False
+
+    @staticmethod
+    def get_cpu_usage() -> float:
+        """
+        Uso de CPU promedio desde la llamada anterior (los 30 s entre reportes), sin bloquear.
+        Una muestra corta (0,1 s) reportaba picos momentáneos como si fueran el uso real.
+        """
+        if not SystemInfo._cpu_primed:
+            SystemInfo._cpu_primed = True
+            return psutil.cpu_percent(interval=0.5)  # la primera vez no hay medición previa
+        return psutil.cpu_percent(interval=None)
+
+    @staticmethod
+    def _battery_state(battery) -> tuple[bool | None, int | None]:
+        """Si está cargando y los minutos restantes (solo descargando y si el sistema los estima)."""
+        if battery is None:
+            return None, None
+        charging = battery.power_plugged
+        seconds_left = battery.secsleft
+        if (
+            charging
+            or not isinstance(seconds_left, int)
+            or seconds_left in (psutil.POWER_TIME_UNLIMITED, psutil.POWER_TIME_UNKNOWN)
+            or seconds_left < 0
+        ):
+            return charging, None
+        return charging, seconds_left // 60
+
+    _VIRTUAL_INTERFACE = re.compile(
+        r"loopback|^lo$|vethernet|virtualbox|vmware|vmnet|hyper-v|docker|^br-|^veth|"
+        r"tailscale|zerotier|wireguard|^wg|^tun|^tap|vpn|bluetooth",
+        re.IGNORECASE,
+    )
+    _WIRELESS_INTERFACE = re.compile(r"wi-?fi|wlan|wireless|inalámbrica|^wl", re.IGNORECASE)
+
+    @staticmethod
+    def get_network_type(ip_address: str, wifi_connected: bool) -> str | None:
+        """
+        WIFI, ETHERNET o None. Busca la interfaz que tiene la IP de salida: así un equipo con
+        cable deja de aparecer «sin red», y en Linux/macOS también se detecta el Wi-Fi.
+        """
+        if wifi_connected:
+            return "WIFI"
+        try:
+            addresses = psutil.net_if_addrs()
+            stats = psutil.net_if_stats()
+        except (OSError, RuntimeError):
+            return None
+        for name, entries in addresses.items():
+            if not any(entry.family == socket.AF_INET and entry.address == ip_address for entry in entries):
+                continue
+            if not stats.get(name) or not stats[name].isup or SystemInfo._VIRTUAL_INTERFACE.search(name):
+                return None  # VPN o red virtual: el medio físico es desconocido
+            return "WIFI" if SystemInfo._WIRELESS_INTERFACE.search(name) else "ETHERNET"
+        return None
 
     @staticmethod
     def get_architecture() -> str:
