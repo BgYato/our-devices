@@ -142,7 +142,7 @@ function Dashboard() {
             dot: "bg-blue-400",
           },
           {
-            label: "En línea",
+            label: "Activos",
             value: devices.filter(isOnline).length,
             accent: "text-emerald-300",
             dot: "bg-emerald-400",

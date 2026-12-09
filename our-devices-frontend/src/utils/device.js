@@ -1,9 +1,41 @@
 /** Utilidades compartidas para mostrar dispositivos en el panel, el detalle y el mapa. */
 
-export const isOnline = (device) =>
-  device?.status
-    ? String(device.status).toLowerCase() === "online"
-    : Boolean(device?.isOnline);
+/**
+ * "online": reporta en primer plano. "background": un móvil que reporta desde segundo plano
+ * (cada 15 min o más). "offline": sin señales recientes.
+ */
+export const getPresence = (device) => {
+  const status = device?.status ? String(device.status).toLowerCase() : null;
+  if (status === "online" || status === "background") return status;
+  if (status) return "offline";
+  return device?.isOnline ? "online" : "offline";
+};
+
+/** Activo: en línea o reportando desde segundo plano. */
+export const isOnline = (device) => getPresence(device) !== "offline";
+
+export const PRESENCE_STYLES = {
+  online: {
+    label: "En línea",
+    dot: "bg-emerald-400",
+    pill: "bg-emerald-400/10 text-emerald-300 ring-1 ring-emerald-400/20",
+    markerColor: "#34d399",
+  },
+  background: {
+    label: "Segundo plano",
+    dot: "bg-sky-400",
+    pill: "bg-sky-400/10 text-sky-300 ring-1 ring-sky-400/20",
+    markerColor: "#38bdf8",
+  },
+  offline: {
+    label: "Desconectado",
+    dot: "bg-slate-400",
+    pill: "bg-slate-700/70 text-slate-300 ring-1 ring-slate-600",
+    markerColor: "#94a3b8",
+  },
+};
+
+export const getPresenceStyle = (device) => PRESENCE_STYLES[getPresence(device)];
 
 export const getDeviceName = (device) =>
   device?.customName || device?.name || device?.hostname || "Sin nombre";

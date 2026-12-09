@@ -11,6 +11,7 @@ import {
   getBatteryLevel,
   getDeviceName,
   getDeviceType,
+  getPresenceStyle,
   isOnline,
   sortDevices,
 } from "../utils/device";
@@ -235,7 +236,7 @@ export default function DeviceLocation() {
           ) : (
             <div className="space-y-5">
               <DeviceList
-                title="En línea"
+                title="Activos"
                 devices={onlineDevices}
                 selectedId={deviceId}
                 onSelect={selectDevice}
@@ -325,11 +326,9 @@ export default function DeviceLocation() {
                   <h2 className="mt-1 truncate text-base font-semibold text-white">{displayName}</h2>
                 </div>
                 <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-semibold ${
-                  isOnline(device)
-                    ? "bg-emerald-400/10 text-emerald-300"
-                    : "bg-slate-800 text-slate-400"
+                  getPresenceStyle(device).pill
                 }`}>
-                  {isOnline(device) ? "En línea" : "Desconectado"}
+                  {getPresenceStyle(device).label}
                 </span>
               </div>
 

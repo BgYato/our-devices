@@ -5,12 +5,12 @@ import {
   getBatteryLevel,
   getDeviceName,
   getDeviceType,
-  isOnline,
+  getPresenceStyle,
 } from "../utils/device";
 
 function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
   const telemetry = device.telemetry;
-  const online = isOnline(device);
+  const presence = getPresenceStyle(device);
   const battery = getBatteryLevel(device);
   const displayName = getDeviceName(device);
   const deviceTypeName = getDeviceType(device);
@@ -46,14 +46,10 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
           </h2>
         </div>
         <span
-          className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${
-            online
-              ? "bg-emerald-400/10 text-emerald-300 ring-1 ring-emerald-400/20"
-              : "bg-slate-700/70 text-slate-300 ring-1 ring-slate-600"
-          }`}
+          className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${presence.pill}`}
         >
-          <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-400" : "bg-slate-400"}`} />
-          {online ? "En línea" : "Desconectado"}
+          <span className={`h-1.5 w-1.5 rounded-full ${presence.dot}`} />
+          {presence.label}
         </span>
       </div>
 

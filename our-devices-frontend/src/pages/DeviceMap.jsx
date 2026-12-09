@@ -5,7 +5,7 @@ import "leaflet/dist/leaflet.css";
 import OsmTileLayer from "../components/map/OsmTileLayer";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDevices } from "../service/deviceService";
-import { formatDateTime, getDeviceName, getLocation, isOnline, sortDevices } from "../utils/device";
+import { formatDateTime, getDeviceName, getLocation, getPresenceStyle, sortDevices } from "../utils/device";
 
 function formatDate(value) {
   return formatDateTime(value, "Hora no disponible");
@@ -175,7 +175,7 @@ function DeviceMap() {
             />
             {locatedDevices.map((device) => {
               const location = getLocation(device);
-              const online = isOnline(device);
+              const presence = getPresenceStyle(device);
               return (
                 <CircleMarker
                   key={device.id}
@@ -183,7 +183,7 @@ function DeviceMap() {
                   radius={selectedDeviceId === device.id ? 11 : 8}
                   pathOptions={{
                     color: selectedDeviceId === device.id ? "#e0f2fe" : "#ffffff",
-                    fillColor: online ? "#34d399" : "#94a3b8",
+                    fillColor: presence.markerColor,
                     fillOpacity: 0.95,
                     weight: 2,
                   }}
@@ -249,9 +249,7 @@ function DeviceMap() {
                         {getDeviceName(device)}
                       </span>
                       <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          isOnline(device) ? "bg-emerald-400" : "bg-slate-500"
-                        }`}
+                        className={`h-2 w-2 shrink-0 rounded-full ${getPresenceStyle(device).dot}`}
                       />
                     </span>
                     <span className="mt-1 block text-xs text-slate-400">
