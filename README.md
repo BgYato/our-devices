@@ -85,7 +85,7 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
    docker compose up --build -d
    ```
 
-   La web queda disponible localmente en `http://localhost:8081`. MySQL y la API solo son accesibles dentro de la red de Docker; Nginx publica y reenvía las rutas de API necesarias. Para usar el cliente de escritorio en este mismo equipo, cambia `api_url` en `our-devices-client/config.json` a `http://localhost:8081`.
+   La web queda disponible localmente en `http://localhost:8081`. MySQL y la API solo son accesibles dentro de la red de Docker; Nginx publica y reenvía las rutas de API necesarias. Si el 8081 está ocupado, define `WEB_PORT` en `.env` (por ejemplo `WEB_PORT=8082`) y ajusta la URL de `docker` en `environments.local.json` (ver [Ambientes](#-ambientes-y-direcciones)). Para usar el cliente de escritorio contra esta instalación, elige **Docker local** en su selector de servidor.
 5. Para publicar la web, crea un túnel en Cloudflare Zero Trust y copia su token en `CLOUDFLARE_TUNNEL_TOKEN` dentro de `.env`. En la configuración del túnel, agrega un **Public Hostname** para tu dominio y configura el servicio de origen como `http://frontend:80`. Este nombre funciona porque `cloudflared` y `frontend` comparten la red de Compose.
 6. Inicia también el servicio del túnel:
 
@@ -93,7 +93,7 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
    docker compose --profile tunnel up --build -d
    ```
 
-   Tu dominio servirá la web y la API bajo el mismo origen, usando HTTPS administrado por Cloudflare. Configura `api_url` del cliente de escritorio y `EXPO_PUBLIC_API_URL` de la app móvil con `https://tu-dominio`; así podrán llamar a la API aunque estén fuera de tu red. No configures un hostname público que apunte directamente a MySQL ni publiques el puerto 8080.
+   Tu dominio servirá la web y la API bajo el mismo origen, usando HTTPS administrado por Cloudflare. Pon `https://tu-dominio` en el ambiente `production` de `environments.json`: lo usan el ejecutable del cliente y los builds de la app móvil, así llaman a la API aunque estén fuera de tu red. No configures un hostname público que apunte directamente a MySQL ni publiques el puerto 8080.
 
 #### Actualizar una instalación existente
 
@@ -137,7 +137,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-La ventana muestra primero **Este equipo**: si está enviando su estado, cuándo fue el último reporte, qué comparte (ubicación y nombre de la red Wi-Fi) y sus métricas. A la derecha aparecen **Mis otros dispositivos**, con un acceso a su detalle en la web. El servidor y la web se configuran en `config.json` (`api_url`, `web_url`) o con las variables `OURDEVICES_API_URL` y `OURDEVICES_WEB_URL`.
+La ventana muestra primero **Este equipo**: si está enviando su estado, cuándo fue el último reporte, qué comparte (ubicación y nombre de la red Wi-Fi) y sus métricas. A la derecha aparecen **Mis otros dispositivos**, con un acceso a su detalle en la web. El servidor sale de `environments.json`: desde el código usa `local` y el ejecutable empaquetado usa `production`. Se cambia en **Configuración → Avanzado → Cambiar servidor…**, o en el login con el enlace **Cambiar** junto al servidor, entre los ambientes o una URL personalizada, con un botón para probar la conexión. Cambiar de servidor cierra la sesión y desvincula el equipo. **En el ejecutable el selector está oculto** para los usuarios finales: se muestra al abrirlo con la variable `OURDEVICES_ADVANCED=1` (en Windows, `set OURDEVICES_ADVANCED=1` y luego `OurDevices.exe` desde esa consola). La variable `OURDEVICES_ENV` elige el ambiente al arrancar; `OURDEVICES_API_URL` y `OURDEVICES_WEB_URL` fijan una dirección y bloquean el selector.
 
 Al iniciar sesión, el cliente vincula el equipo con la cuenta y recibe una **credencial propia del equipo** (`POST /devices/{id}/agent-token`). El agente reporta con ella (`Authorization: Device …`), que solo permite enviar el estado de ese equipo; por eso sigue funcionando aunque la sesión del usuario expire. Cerrar sesión o eliminar el equipo desde la web anula la credencial. Por defecto, cerrar la ventana deja el agente en la **bandeja del sistema**; desde allí se puede pausar el envío, abrir el panel web o salir. En **Configuración** se gestionan la privacidad, el inicio automático con el sistema (arranca solo en la bandeja con `--background`) y el uso en segundo plano, y se puede abrir la carpeta de registros. Abrir la app una segunda vez muestra la ventana ya abierta.
 
@@ -156,7 +156,7 @@ cd our-devices-mobile
 npm install
 ```
 
-Copia `.env.example` a `.env` y cambia `EXPO_PUBLIC_API_URL` por la dirección LAN del equipo donde corre el backend, por ejemplo `http://192.168.1.50:8080` (en Windows consulta la IPv4 Wi-Fi con `ipconfig`; en Linux, `ip -4 addr`). El teléfono y el computador deben estar en la misma red; `localhost` en el teléfono apunta al teléfono, no al computador. Permite el puerto 8080 en el firewall si es necesario. Para usar el backend público, pon `https://ourdevices.bgyato.com`.
+Sin `.env`, la app usa el ambiente de `environments.json` indicado por `APP_ENV` (por defecto `production`). Para probar contra tu PC, copia `.env.example` a `.env` y pon en `EXPO_PUBLIC_API_URL` la dirección LAN del equipo donde corre el backend, por ejemplo `http://192.168.1.50:8081` para la web de Docker (en Windows consulta la IPv4 Wi-Fi con `ipconfig`; en Linux, `ip -4 addr`). El teléfono y el computador deben estar en la misma red; `localhost` en el teléfono apunta al teléfono, no al computador. Permite el puerto 8080 en el firewall si es necesario. Para usar el backend público, pon `https://ourdevices.bgyato.com`.
 
 #### 2. Desarrollo diario
 ```bash
@@ -208,7 +208,7 @@ npm exec --yes --cache="$easCache" --package=eas-cli@latest -- eas build --platf
 npm exec --yes --cache="$easCache" --package=eas-cli@latest -- eas build --platform android --profile preview
 ```
 
-- La URL de la API de los builds EAS se define en `eas.json` (`https://ourdevices.bgyato.com`); el `.env` local no se sube ni se usa en la nube. Cámbiala allí si el backend público tiene otra URL.
+- Cada perfil de `eas.json` solo fija `APP_ENV` (hoy los tres usan `production`); la URL sale de `environments.json`, que EAS sube junto con el repositorio. El `.env` local está en `.gitignore`, así que no se sube ni afecta los builds en la nube. Revisa qué URL quedará con `APP_ENV=production npx expo config --type public`.
 - La primera compilación puede pedir configurar las credenciales de Android: deja que EAS genere la clave de firma. Usa siempre la misma cuenta de EAS, o los APK nuevos no se podrán instalar encima de los anteriores.
 - La versión del build se gestiona en EAS (`appVersionSource: remote`); no hace falta subir `versionCode` a mano.
 - Para iOS: `npx eas-cli@latest build --platform ios --profile development`. Requiere una cuenta de Apple Developer; el entitlement de Wi-Fi y la ubicación «Siempre» necesitan un dispositivo físico.
@@ -282,10 +282,33 @@ Puedes crear una cuenta desde `http://localhost:5173/register`. El alta valida l
 ---
 
 ## 🛠️ Configuración
-Cada módulo tiene su propio archivo de configuración:
-- **Backend:** variables de entorno (`.yml`).
-- **Cliente:** `config.json` con URL base y endpoints.
-- **Frontend:** sin configuración obligatoria; en desarrollo Vite reenvía la API a `localhost:8080` (ver `our-devices-frontend/README.md`).
+
+### 🌍 Ambientes y direcciones
+Las direcciones de cada ambiente están en **un solo archivo**, `environments.json` (raíz del repositorio):
+
+| Ambiente | Para qué | API | Web |
+|---|---|---|---|
+| `production` | Ejecutable del cliente y builds de la app móvil | `https://ourdevices.bgyato.com` | igual |
+| `docker` | La instalación con Docker Compose en tu equipo | `http://localhost:8081` | igual |
+| `local` | Backend con Maven (8080) y web con Vite (5173) | `http://localhost:8080` | `http://localhost:5173` |
+
+En Docker y producción la web y la API comparten origen (nginx reenvía la API), por eso ambas URL son iguales.
+
+Quién lo usa y cómo elige el ambiente:
+- **Cliente de escritorio:** selector en Configuración → Avanzado (o en el login). Por defecto `local` desde el código y `production` empaquetado; `OURDEVICES_ENV` lo cambia al arrancar.
+- **App móvil:** `APP_ENV` (cada perfil de `eas.json` lo fija); `EXPO_PUBLIC_API_URL` en `.env` lo reemplaza para desarrollo.
+- **Web:** en Docker y producción usa el mismo origen, no necesita nada. En desarrollo, el proxy de Vite apunta al ambiente `local`; `API_ENV=docker npm run dev` usa otro y `API_PROXY_TARGET` fija una dirección.
+- **Docker Compose:** el puerto de la web sale de `WEB_PORT` en `.env` (por defecto 8081) y los orígenes CORS de `APP_CORS_ALLOWED_ORIGINS`.
+
+**Ajustes de un solo equipo:** crea `environments.local.json` junto a `environments.json` con solo lo que cambia; está en `.gitignore`. Por ejemplo, si tu Docker usa otro puerto:
+```json
+{ "docker": { "api_url": "http://localhost:8082", "web_url": "http://localhost:8082" } }
+```
+Al empaquetar el cliente, `build.py` copia `environments.json` junto al ejecutable; se puede editar allí sin recompilar.
+
+### Otros archivos
+- **Backend:** variables de entorno (`application.yml`).
+- **Cliente:** `config.json` solo con los endpoints de la API.
 
 ---
 

@@ -83,7 +83,7 @@ export default function AuthScreen({ mode }: { mode: AuthMode }) {
   const handleSubmit = async () => {
     setErrorMessage("");
     if (!apiConfigured) {
-      setErrorMessage("Configura EXPO_PUBLIC_API_URL en our-devices-mobile/.env.");
+      setErrorMessage("No hay URL de la API: revisa APP_ENV y environments.json, o EXPO_PUBLIC_API_URL en our-devices-mobile/.env.");
       return;
     }
     if (!form.email.trim() || !form.password) {

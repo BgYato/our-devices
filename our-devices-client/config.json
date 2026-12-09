@@ -1,5 +1,4 @@
 {
-  "api_url": "http://localhost:8080",
   "endpoints": {
     "login": "/auth/login",
     "me": "/users/me",
@@ -13,6 +12,5 @@
     "get_specs": "/device-specs/{deviceId}",
     "register_specs": "/device-specs"
   },
-  "app_name": "OurDevices",
-  "web_url": "http://localhost:5173"
+  "app_name": "OurDevices"
 }

@@ -30,6 +30,8 @@ class LoginWindow(QWidget):
         agent_running: Callable[[], bool],
         on_close: Callable[[], bool],
         web_url: str = "",
+        server_label: str = "",
+        on_change_server=None,
     ):
         super().__init__()
         self.auth_service = auth_service
@@ -145,9 +147,16 @@ class LoginWindow(QWidget):
             form.addSpacing(8)
             form.addWidget(register)
 
-        server = QLabel(f"Servidor: {urlparse(auth_service.api.base_url).netloc or auth_service.api.base_url}")
+        server_text = server_label or urlparse(auth_service.api.base_url).netloc or auth_service.api.base_url
+        server = QLabel(
+            f'Servidor: {server_text} · <a href="#server" style="color:#60a5fa;">Cambiar</a>'
+            if on_change_server else f"Servidor: {server_text}"
+        )
         server.setObjectName("footnote")
         server.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if on_change_server:
+            server.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+            server.linkActivated.connect(lambda _: on_change_server(self))
         form.addStretch(1)
         form.addWidget(server)
 

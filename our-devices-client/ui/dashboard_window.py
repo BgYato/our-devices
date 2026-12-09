@@ -177,6 +177,7 @@ class DashboardWindow(QWidget):
         on_close,
         on_toggle_pause=None,
         server_label: str = "",
+        on_change_server=None,
     ):
         super().__init__()
         self.user = user
@@ -186,6 +187,7 @@ class DashboardWindow(QWidget):
         self.preferences = preferences
         self.web_url = web_url.rstrip("/")
         self.server_label = server_label
+        self._on_change_server = on_change_server
         self._tray_available = tray_available
         self.on_logout = on_logout
         self.on_session_expired = on_session_expired
@@ -553,6 +555,22 @@ class DashboardWindow(QWidget):
             if self._tray_available else "La bandeja del sistema no está disponible en este escritorio."
         )
         layout.addWidget(behavior)
+
+        if self._on_change_server:
+            advanced, advanced_layout = self._settings_group(
+                "Avanzado",
+                "Servidor al que envía su estado este equipo. Cambiarlo cierra la sesión y "
+                "desvincula el equipo de la cuenta actual.",
+            )
+            server_row = QHBoxLayout()
+            server_row.addWidget(_label(self.server_label or "—", "detailValue"), 1)
+            change_server = QPushButton("Cambiar servidor…")
+            change_server.setObjectName("secondaryButton")
+            change_server.clicked.connect(lambda: self._on_change_server(self))
+            server_row.addWidget(change_server)
+            advanced_layout.addSpacing(6)
+            advanced_layout.addLayout(server_row)
+            layout.addWidget(advanced)
 
         about, about_layout = self._settings_group("Acerca de")
         about_grid = QGridLayout()

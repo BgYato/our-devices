@@ -3,7 +3,6 @@ import logging
 import os
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
 
 from PyQt6.QtCore import QUrl
 from PyQt6.QtGui import QDesktopServices
@@ -20,9 +19,10 @@ from services.linking import LinkResult, link_this_device, revoke_device_credent
 from ui.branding import brand_icon
 from ui.dashboard_window import DashboardWindow
 from ui.login_window import LoginWindow
+from ui.server_dialog import ServerDialog
 from ui.tasks import run_in_background
 from ui.tray import TrayController
-from utils import agent_credentials
+from utils import agent_credentials, server_config
 from utils.logging_setup import configure_logging
 from utils.preferences import Preferences
 from utils.session import clear_session, load_session, save_session
@@ -31,11 +31,8 @@ from version import APP_VERSION
 
 CLIENT_DIR = Path(__file__).resolve().parent
 CONFIG = json.loads((CLIENT_DIR / "config.json").read_text(encoding="utf-8"))
-# Las variables de entorno permiten apuntar a otro servidor sin editar config.json.
-BASE_URL = os.environ.get("OURDEVICES_API_URL") or CONFIG["api_url"]
-WEB_URL = os.environ.get("OURDEVICES_WEB_URL") or CONFIG.get("web_url") or BASE_URL
+# Las direcciones del servidor no van aquí: salen de environments.json (ver utils/server_config.py).
 ENDPOINTS = CONFIG["endpoints"]
-SERVER_LABEL = urlparse(BASE_URL).netloc or BASE_URL
 
 logger = logging.getLogger("ourdevices")
 
@@ -52,8 +49,14 @@ class OurDevicesApp:
         self.qt_app = qt_app
         self.start_in_background = start_in_background
         self.preferences = Preferences()
-        self.user_api = ApiClient(BASE_URL, scheme="Bearer")
-        self.agent_api = ApiClient(BASE_URL, scheme="Device")
+        self.server = server_config.resolve()
+        logger.info("Servidor: %s (%s).", self.server.label, self.server.api_url)
+        if server_config.server_changed_since_last_run(self.server):
+            # La sesión y la credencial del equipo eran de otro servidor.
+            logger.info("Cambió el servidor desde la última ejecución: se cierra la sesión anterior.")
+            self._forget_account()
+        self.user_api = ApiClient(self.server.api_url, scheme="Bearer")
+        self.agent_api = ApiClient(self.server.api_url, scheme="Device")
         self.auth = AuthService(self.user_api, ENDPOINTS)
         self.devices = DevicesService(self.user_api, ENDPOINTS)
         self.specs = DeviceSpecsService(self.user_api, ENDPOINTS)
@@ -63,7 +66,9 @@ class OurDevicesApp:
 
         self.tray = TrayController()
         self.tray.open_requested.connect(self.show_main_window)
-        self.tray.open_web_requested.connect(lambda: QDesktopServices.openUrl(QUrl(f"{WEB_URL}/dashboard")))
+        self.tray.open_web_requested.connect(
+            lambda: QDesktopServices.openUrl(QUrl(f"{self.server.web_url}/dashboard"))
+        )
         self.tray.pause_toggled.connect(self.set_paused)
         self.tray.quit_requested.connect(self.quit)
 
@@ -137,7 +142,9 @@ class OurDevicesApp:
                 link_device=lambda: link_this_device(self.devices, self.specs),
                 agent_running=self.runtime.is_running,
                 on_close=self._on_window_closed,
-                web_url=WEB_URL,
+                web_url=self.server.web_url,
+                server_label=self._server_label(),
+                on_change_server=self._change_server_action(),
             )
             self.login_window.logged_in.connect(self._on_logged_in)
         self.login_window.set_notice(notice)
@@ -155,14 +162,15 @@ class OurDevicesApp:
             specs_service=self.specs,
             runtime=self.runtime,
             preferences=self.preferences,
-            web_url=WEB_URL,
+            web_url=self.server.web_url,
             tray_available=self.tray.available,
             on_logout=self.logout,
             on_session_expired=self.handle_user_session_expired,
             on_link_requested=self.link_device,
             on_close=self._on_window_closed,
             on_toggle_pause=self.set_paused,
-            server_label=SERVER_LABEL,
+            server_label=self._server_label(),
+            on_change_server=self._change_server_action(),
         )
         self.dashboard.resize(1180, 760)
         self.dashboard.show()
@@ -230,7 +238,7 @@ class OurDevicesApp:
         agent_credentials.clear()
         if device_id and self.user_api.token:
             # Con una copia de la sesión, que se borra a continuación.
-            api = ApiClient(BASE_URL, scheme="Bearer")
+            api = ApiClient(self.server.api_url, scheme="Bearer")
             api.set_token(self.user_api.token)
             run_in_background(lambda: revoke_device_credential(DevicesService(api, ENDPOINTS), device_id))
         clear_session()
@@ -238,6 +246,55 @@ class OurDevicesApp:
         self.agent_api.set_token(None)
         self.user = None
         self._show_login("Cerraste sesión. Este equipo dejó de enviar su estado.")
+
+    # ---- Servidor ---------------------------------------------------------------------------
+
+    def _server_label(self) -> str:
+        return f"{self.server.label} · {self.server.host}"
+
+    def _forget_account(self) -> None:
+        clear_session()
+        agent_credentials.clear()
+        self.preferences.sync_paused = False
+
+    def _change_server_action(self):
+        """El selector solo se ofrece si está habilitado (oculto para usuarios finales)."""
+        return self.change_server if server_config.selector_enabled() else None
+
+    def change_server(self, parent=None) -> None:
+        if self.server.locked_by_env:
+            QMessageBox.information(
+                parent,
+                "Servidor",
+                "El servidor está fijado con la variable OURDEVICES_API_URL. Quítala para "
+                "elegirlo desde aquí.",
+            )
+            return
+        dialog = ServerDialog(self.server, signed_in=bool(self.user or self.runtime.device_id), parent=parent)
+        if dialog.exec() and dialog.selected:
+            self._switch_server(dialog.selected)
+
+    def _switch_server(self, new_server: server_config.ServerConfig) -> None:
+        """Cierra la cuenta del servidor anterior y vuelve al login apuntando al nuevo."""
+        logger.info("Cambio de servidor: %s -> %s.", self.server.api_url, new_server.api_url)
+        device_id = self.runtime.device_id
+        self.runtime.reset()  # avisa la desconexión al servidor anterior
+        if device_id and self.user_api.token:
+            api = ApiClient(self.server.api_url, scheme="Bearer")
+            api.set_token(self.user_api.token)
+            run_in_background(lambda: revoke_device_credential(DevicesService(api, ENDPOINTS), device_id))
+        self._forget_account()
+        self.server = new_server
+        server_config.server_changed_since_last_run(new_server)  # recuerda el servidor nuevo
+        self.user_api.base_url = new_server.api_url
+        self.agent_api.base_url = new_server.api_url
+        self.user_api.set_token(None)
+        self.agent_api.set_token(None)
+        self.user = None
+        if self.login_window:  # se recrea para mostrar el servidor nuevo
+            self.login_window.dispose()
+            self.login_window = None
+        self._show_login(f"Ahora usas el servidor {self._server_label()}. Inicia sesión con tu cuenta de ese servidor.")
 
     def _on_credential_rejected(self, message: str) -> None:
         agent_credentials.clear()

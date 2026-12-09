@@ -1,0 +1,18 @@
+{
+  "$comment": "Direcciones de cada ambiente, en un solo lugar. Lo leen el cliente de escritorio, la app móvil y el proxy de desarrollo de la web. En Docker y producción la web y la API comparten origen (nginx reenvía la API), así que ambas URL son iguales. Para ajustes de un solo equipo (otro puerto, la IP de tu red) crea environments.local.json con las mismas claves: no se sube al repositorio.",
+  "production": {
+    "label": "Producción",
+    "api_url": "https://ourdevices.bgyato.com",
+    "web_url": "https://ourdevices.bgyato.com"
+  },
+  "docker": {
+    "label": "Docker local",
+    "api_url": "http://localhost:8081",
+    "web_url": "http://localhost:8081"
+  },
+  "local": {
+    "label": "Desarrollo local",
+    "api_url": "http://localhost:8080",
+    "web_url": "http://localhost:5173"
+  }
+}

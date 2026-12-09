@@ -1,3 +1,5 @@
+import Constants from "expo-constants";
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -10,8 +12,15 @@ export class ApiError extends Error {
 
 const REQUEST_TIMEOUT_MS = 12_000;
 
+/**
+ * URL de la API. La define app.config.ts a partir de environments.json (ambiente APP_ENV);
+ * EXPO_PUBLIC_API_URL en .env la reemplaza para apuntar a tu PC en desarrollo.
+ */
 export function getApiBaseUrl(): string {
-  return (process.env.EXPO_PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+  const fromConfig = Constants.expoConfig?.extra?.apiUrl;
+  return (process.env.EXPO_PUBLIC_API_URL || (typeof fromConfig === "string" ? fromConfig : ""))
+    .trim()
+    .replace(/\/+$/, "");
 }
 
 export async function apiRequest<T = void>(
@@ -27,7 +36,7 @@ export async function apiRequest<T = void>(
   const baseUrl = getApiBaseUrl();
   if (!baseUrl) {
     throw new Error(
-      "No se configuró la API. Define EXPO_PUBLIC_API_URL en el archivo .env del proyecto móvil.",
+      "No se configuró la API. Revisa APP_ENV y environments.json, o define EXPO_PUBLIC_API_URL en el .env del proyecto móvil.",
     );
   }
 
