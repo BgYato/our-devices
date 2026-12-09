@@ -384,7 +384,10 @@ export default function DeviceLocation() {
                               ? "cargando"
                               : telemetry?.batteryMinutesLeft != null
                                 ? `quedan ${formatDuration(telemetry.batteryMinutesLeft * 60_000)}`
-                                : null,
+                                : // false = el equipo informó que no carga; null = no lo informa
+                                  telemetry?.batteryCharging === false
+                                  ? "sin cargar"
+                                  : null,
                           ]
                             .filter(Boolean)
                             .join(" · ")
