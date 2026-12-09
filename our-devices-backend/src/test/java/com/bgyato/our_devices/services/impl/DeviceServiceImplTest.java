@@ -205,6 +205,67 @@ class DeviceServiceImplTest {
     }
 
     @Test
+    void backgroundHeartbeatKeepsFullMetricsAndReportsBackgroundStatus() {
+        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceTelemetryEntity stored = DeviceTelemetryEntity.builder()
+                .device(device)
+                .freeStorageMB(2048L)
+                .totalStorageMB(65536L)
+                .audioVolumePercent(40)
+                .networkType("WIFI")
+                .wifiSsid("Casa")
+                .wifiSsidSharingEnabled(true)
+                .build();
+        when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
+        when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.of(stored));
+        when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DeviceHeartbeatDTO heartbeat = new DeviceHeartbeatDTO();
+        heartbeat.setBackground(true);
+        heartbeat.setBatteryLevel(55);
+        heartbeat.setNetworkType("CELLULAR");
+        heartbeat.setLocationSharingEnabled(true);
+        heartbeat.setLatitude(4.6);
+        heartbeat.setLongitude(-74.08);
+
+        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner@example.com");
+
+        assertEquals("background", response.getStatus());
+        assertTrue(response.getIsOnline());
+        assertEquals(55, stored.getBatteryLevel());
+        assertEquals(2048L, stored.getFreeStorageMB());
+        assertEquals(40, stored.getAudioVolumePercent());
+        assertEquals("CELLULAR", stored.getNetworkType());
+        assertNull(stored.getWifiSsid(), "otra red: el SSID anterior ya no aplica");
+        assertEquals(4.6, stored.getLatitude());
+    }
+
+    @Test
+    void backgroundDeviceStaysActiveLongerThanForegroundWindow() {
+        Instant now = Instant.now();
+        Instant tenMinutesAgo = now.minusSeconds(600);
+
+        assertEquals("background", DeviceServiceImpl.resolveStatus(true, true, tenMinutesAgo, now));
+        assertEquals("offline", DeviceServiceImpl.resolveStatus(true, false, tenMinutesAgo, now));
+        assertEquals("offline", DeviceServiceImpl.resolveStatus(true, true, now.minusSeconds(46 * 60), now));
+        assertEquals("offline", DeviceServiceImpl.resolveStatus(false, true, now, now));
+    }
+
+    @Test
+    void foregroundHeartbeatClearsBackgroundFlag() {
+        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        device.setBackground(true);
+        when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
+        when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
+        when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DevicesResponseDTO response = service.heartbeat(new DeviceHeartbeatDTO(), "device-1", "owner@example.com");
+
+        assertFalse(device.isBackground());
+        assertEquals("online", response.getStatus());
+    }
+
+    @Test
     void disconnectImmediatelyMarksDeviceOffline() {
         DeviceEntity device = deviceOwnedBy("owner@example.com");
         device.setOnline(true);

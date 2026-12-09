@@ -67,6 +67,10 @@ public class DeviceEntity {
     @Column(name = "is_online", columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean isOnline;
 
+    // El último reporte vino de una tarea en segundo plano (móvil): se considera activo más tiempo.
+    @Column(name = "is_background", columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private boolean isBackground;
+
     @Column(name = "is_deleted", columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean isDeleted = false;
 

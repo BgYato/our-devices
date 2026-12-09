@@ -65,6 +65,12 @@ public class DeviceHeartbeatDTO {
 
     private Boolean locationSharingEnabled;
 
+    /**
+     * true cuando el reporte sale de una tarea en segundo plano del móvil. Es un reporte ligero:
+     * solo batería, tipo de red y ubicación; el resto de métricas guardadas se conserva.
+     */
+    private Boolean background;
+
     @AssertTrue(message = "La latitud y la longitud deben enviarse juntas.")
     public boolean isLocationCoordinatesValid() {
         return (latitude == null) == (longitude == null);
