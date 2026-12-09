@@ -19,10 +19,11 @@
   - Dashboard interactivo para visualizar dispositivos.
   - Login seguro y acceso por roles.
   - Consumo directo de la API backend.
-- **App móvil (Expo Go):**
+- **App móvil (Expo / React Native):**
   - Registro e inicio de sesión con la misma API.
   - Registro automático del teléfono y sincronización del estado de dispositivos.
   - Estado en línea, métricas y mapa con ubicaciones compartidas por dispositivo.
+  - Reporte opcional en segundo plano (modo ahorro o con ubicación) con credencial propia del teléfono.
 
 ---
 
@@ -45,8 +46,9 @@ our-devices/
 │   ├── package.json
 │   └── ...
 │
-├── our-devices-mobile/    # App móvil Expo Go (React Native + TypeScript)
-│   ├── App.tsx
+├── our-devices-mobile/    # App móvil Expo (React Native + TypeScript)
+│   ├── app.json / eas.json
+│   ├── modules/            # módulo nativo device-metrics
 │   ├── src/
 │   └── ...
 │
@@ -146,31 +148,126 @@ npm install
 npm run dev
 ```
 
-### 📱 App móvil (Expo Go)
+### 📱 App móvil (Expo + development build)
+
+#### 1. Instalar y configurar
 ```bash
 cd our-devices-mobile
 npm install
 ```
 
-Copia `.env.example` a `.env` y cambia `EXPO_PUBLIC_API_URL` por la dirección LAN del equipo donde corre el backend, por ejemplo `http://192.168.1.50:8080` (en Windows puedes consultar la IPv4 Wi-Fi con `ipconfig`). El teléfono y el computador deben estar en la misma red; `localhost` en el teléfono apunta al teléfono, no al computador. Permite el puerto 8080 en el firewall si es necesario.
+Copia `.env.example` a `.env` y cambia `EXPO_PUBLIC_API_URL` por la dirección LAN del equipo donde corre el backend, por ejemplo `http://192.168.1.50:8080` (en Windows consulta la IPv4 Wi-Fi con `ipconfig`; en Linux, `ip -4 addr`). El teléfono y el computador deben estar en la misma red; `localhost` en el teléfono apunta al teléfono, no al computador. Permite el puerto 8080 en el firewall si es necesario. Para usar el backend público, pon `https://ourdevices.bgyato.com`.
 
-Con el backend iniciado, ejecuta para abrir el proyecto con Expo Go:
+#### 2. Desarrollo diario
 ```bash
-npm start
+npm start              # inicia Metro; abre la app OurDevices (development build) en el teléfono
+npm run typecheck      # revisión de tipos (tsc --noEmit)
+npm run lint           # ESLint (expo lint)
+npx expo-doctor        # diagnostica dependencias y configuración
+npx expo install <paquete>   # SIEMPRE así para agregar paquetes: elige la versión compatible con el SDK
+npx expo install --fix       # corrige versiones incompatibles con el SDK
 ```
-`npm start` con Expo Go permite trabajar en la app, pero Expo Go no puede cargar el módulo nativo propio de OurDevices para leer el SSID y el volumen del teléfono. Para probarlo necesitas un **development build**: una app de desarrollo instalable, compilada para OurDevices e incluyendo ese módulo nativo (no es Expo Go ni la versión final de tienda).
+Corre `typecheck` y `lint` antes de cada commit. Si Metro muestra datos viejos, reinícialo limpiando la caché con `npx expo start --clear`.
 
-Para evitar problemas del compilador nativo CMake/Ninja en Windows, puedes crear builds de Android en los servidores de EAS. El proyecto ya incluye su ID de EAS y perfiles de compilación. El perfil `development` incluye herramientas de desarrollo y sirve para conectarse a Metro; por eso su APK puede ser grande. Para instalar y usar la app normalmente, el perfil `preview` genera un APK de tipo release, más pequeño y sin cliente de desarrollo. Usa ese perfil para probar cambios nativos como el nuevo mapa con WebView:
+> **Expo Go ya no es suficiente.** La app usa un módulo nativo propio (SSID y volumen), mapa con WebView y tareas en segundo plano (`expo-task-manager`, `expo-background-task`, ubicación en segundo plano). Nada de eso funciona en Expo Go: necesitas un **development build**, una app instalable compilada para OurDevices.
+
+#### 3. ¿Cuándo hay que generar un build nuevo?
+Solo los cambios en **JavaScript/TypeScript** (`src/`) se ven al instante con `npm start` en un development build. Genera e instala un build nuevo cuando cambies algo **nativo**:
+- agregaste o actualizaste un paquete con código nativo (`npx expo install ...`);
+- cambiaste `app.json` (permisos, plugins, nombre, icono, versión);
+- cambiaste `modules/device-metrics` (Kotlin/Swift);
+- actualizaste el SDK de Expo.
+
+Los APK `preview` y `production` no se conectan a Metro, así que **cualquier** cambio (incluso solo JS) requiere un build nuevo para verse en ellos.
+
+#### 4. Compilar en la nube con EAS (recomendado)
+EAS compila en los servidores de Expo, sin Android Studio ni Xcode. El proyecto ya incluye su ID de EAS y tres perfiles en `eas.json`:
+
+| Perfil | Genera | Para qué |
+|---|---|---|
+| `development` | APK con cliente de desarrollo | Programar: se conecta a Metro (`npm start`). APK más grande. |
+| `preview` | APK release | Instalar y usar la app normalmente. Sin Metro. |
+| `production` | Android App Bundle (`.aab`) | Publicar en Google Play. |
+
+Linux/macOS:
+```bash
+cd our-devices-mobile
+npx eas-cli@latest login                                            # una sola vez
+npx eas-cli@latest build --platform android --profile development   # build de desarrollo
+npx eas-cli@latest build --platform android --profile preview       # APK para uso normal
+npx eas-cli@latest build --platform android --profile production    # AAB para Play Store
+npx eas-cli@latest build:list --platform android --limit 5          # builds recientes y sus enlaces
+```
+
+Windows (PowerShell), con una caché de npm aparte para evitar errores de permisos:
 ```powershell
+cd our-devices-mobile
 $easCache = Join-Path $env:TEMP 'ourdevices-eas-npm-cache'
-npm exec --yes --cache="$easCache" --package=eas-cli@27.5.0 -- eas login
-npm exec --yes --cache="$easCache" --package=eas-cli@27.5.0 -- eas build --platform android --profile preview
+npm exec --yes --cache="$easCache" --package=eas-cli@latest -- eas login
+npm exec --yes --cache="$easCache" --package=eas-cli@latest -- eas build --platform android --profile development
+npm exec --yes --cache="$easCache" --package=eas-cli@latest -- eas build --platform android --profile preview
 ```
-La URL de API para los builds EAS se define en `eas.json` como `https://ourdevices.bgyato.com`, por lo que el archivo `.env` local no se sube ni es necesario para la compilación en la nube. Cámbiala allí si el backend público tiene otra URL. La primera compilación puede pedir confirmar la configuración de credenciales Android; permite que EAS genere una clave de firma si todavía no tienes una. Cuando finalice, instala el APK desde el enlace del build. El perfil `development` sigue disponible si necesitas depurar: ejecuta `npm start` en el computador y abre OurDevices instalada en el teléfono; ambos deben poder conectarse a Metro. Si Android no permite instalar el APK `preview` encima de la versión `development` por una diferencia de firma, desinstala la anterior primero; eso borra los datos locales de la app, pero no los datos de tu cuenta en el servidor. Para compilación local con Android Studio/SDK también están disponibles `npm install` y `npm run android`. El perfil `production` genera un Android App Bundle para publicación, que permite distribuir instalaciones optimizadas por dispositivo. En iOS EAS compila en la nube, pero la instalación en dispositivos y el entitlement Wi-Fi requieren configurar las credenciales de Apple.
 
-La app permite iniciar sesión o crear una cuenta, registra este teléfono como tipo **Móvil** y envía batería, memoria RAM total y almacenamiento disponible/total cada 30 segundos mientras está abierta en primer plano. La lista muestra cada dispositivo de forma compacta y permite desplegar sus detalles; los equipos en línea aparecen primero. **Ajustes → Privacidad y permisos** reúne las opciones independientes para compartir la ubicación y el nombre de red Wi-Fi; el nombre SSID nunca incluye la contraseña. La app reporta también el tipo de conexión y, en un development build, el volumen de salida. La ubicación se actualiza mientras la app está abierta y se elimina del servidor al desactivarla. El permiso de ubicación que el sistema exige para leer el SSID no activa el envío de coordenadas. En Android, “Wi-Fi” indica el tipo de conexión; el nombre solo se reporta si activas compartir SSID, concedes permiso de ubicación y mantienes encendido el servicio de ubicación del teléfono. El sistema también puede ocultarlo; en ese caso se verá “nombre no disponible”. Expo Go sigue sirviendo para el resto de la app, aunque el SSID y el volumen nativos aparecerán como “Sin datos”. Expo Go puede suspender la app en segundo plano; el backend la considera offline si deja de recibir heartbeat durante 90 segundos. CPU y uso de memoria no están disponibles de forma fiable en Expo Go. Android e iOS no proporcionan a una app normal la dirección MAC física fiable del teléfono; Android puede devolver una MAC aleatoria o enmascarada y iOS restringe ese dato. El mapa móvil usa OpenStreetMap y necesita conexión a internet; no requiere clave de Google Maps. Como utiliza WebView nativo, después de incorporar este cambio hay que generar e instalar un nuevo development build.
+- La URL de la API de los builds EAS se define en `eas.json` (`https://ourdevices.bgyato.com`); el `.env` local no se sube ni se usa en la nube. Cámbiala allí si el backend público tiene otra URL.
+- La primera compilación puede pedir configurar las credenciales de Android: deja que EAS genere la clave de firma. Usa siempre la misma cuenta de EAS, o los APK nuevos no se podrán instalar encima de los anteriores.
+- La versión del build se gestiona en EAS (`appVersionSource: remote`); no hace falta subir `versionCode` a mano.
+- Para iOS: `npx eas-cli@latest build --platform ios --profile development`. Requiere una cuenta de Apple Developer; el entitlement de Wi-Fi y la ubicación «Siempre» necesitan un dispositivo físico.
+
+#### 5. Instalar el build en el teléfono
+Al terminar, EAS muestra un enlace y un código QR: ábrelo desde el teléfono, descarga el APK e instálalo (Android pedirá permitir instalaciones desde el navegador). Con el teléfono conectado por USB y la depuración USB activada también puedes:
+```bash
+adb install -r ruta/al/archivo.apk     # -r reemplaza la versión instalada conservando los datos
+adb uninstall com.bgyato.ourdevicesmobile   # si la firma no coincide (borra los datos locales, no los de tu cuenta)
+```
+Si Android no deja instalar `preview` encima de `development` (o al revés) por diferencia de firma, desinstala la anterior primero.
+
+Con un build `development` instalado: ejecuta `npm start` en el computador y abre **OurDevices** en el teléfono; si no encuentra Metro automáticamente, escanea el QR de la terminal o escribe la URL que muestra (`http://<IP-del-PC>:8081`). Ambos deben estar en la misma red.
+
+#### 6. Compilar localmente (opcional)
+Requiere Android Studio con el SDK de Android y el JDK que indique la [guía de entorno de Expo](https://docs.expo.dev/get-started/set-up-your-environment/). Genera las carpetas nativas `android/` e `ios/` (no se versionan ni se editan a mano: se regeneran desde `app.json`):
+```bash
+npm run android                          # = npx expo run:android, compila e instala en el teléfono/emulador
+npx expo prebuild --clean                # regenera android/ e ios/ tras cambiar app.json o plugins
+```
+En Windows, el compilador nativo CMake/Ninja puede fallar; en ese caso usa EAS.
+
+#### 7. Reporte en segundo plano
+En **Ajustes → Segundo plano** se elige cómo reporta el teléfono con la app cerrada:
+- **Solo con la app abierta:** reporta cada 30 s en primer plano; al minimizarla aparece *Desconectado*.
+- **Ahorro:** el sistema despierta la app cada 15 minutos o más para enviar batería y tipo de red. Sin notificación. Aparece como *Segundo plano*.
+- **Ubicación en segundo plano:** además envía la ubicación aproximada al moverse ~200 m. Requiere *Compartir ubicación* y el permiso «Permitir todo el tiempo»; en Android muestra una notificación fija.
+
+Las tareas usan una credencial propia del teléfono (`POST /devices/{id}/agent-token`), así que siguen funcionando aunque la sesión de 24 h expire; cerrar sesión las detiene y revoca la credencial. Para probarlas:
+- Usa un teléfono real (los emuladores y simuladores no las ejecutan de forma fiable).
+- Para forzar la tarea periódica sin esperar 15 min (solo en builds `development`), llama temporalmente a `BackgroundTask.triggerTaskWorkerForTestingAsync()` desde la app.
+- Para ver los registros de las tareas en Android: `adb logcat | grep -i -E "ourdevices|ReactNativeJS"`.
+- Fabricantes con ahorro de batería agresivo (Xiaomi, Samsung, Huawei, Oppo) retrasan o cancelan estas tareas: en los ajustes del teléfono quita la optimización de batería para OurDevices.
+- Si se publica en Google Play o App Store, la ubicación en segundo plano exige una declaración y justificación ante la tienda.
+
+#### Qué reporta la app
+La app permite iniciar sesión o crear una cuenta, registra este teléfono como tipo **Móvil** y envía batería, memoria RAM total y almacenamiento disponible/total cada 30 segundos mientras está abierta en primer plano. La lista muestra cada dispositivo de forma compacta y permite desplegar sus detalles; los equipos activos aparecen primero. **Ajustes → Privacidad y permisos** reúne las opciones independientes para compartir la ubicación y el nombre de red Wi-Fi; el nombre SSID nunca incluye la contraseña. La app reporta también el tipo de conexión y el volumen de salida. La ubicación se elimina del servidor al desactivarla. El permiso de ubicación que el sistema exige para leer el SSID no activa el envío de coordenadas. En Android, “Wi-Fi” indica el tipo de conexión; el nombre solo se reporta si activas compartir SSID, concedes permiso de ubicación y mantienes encendido el servicio de ubicación del teléfono. El sistema también puede ocultarlo; en ese caso se verá “nombre no disponible”. En segundo plano solo se envían batería, tipo de red y ubicación; el servidor conserva el resto de métricas del último reporte completo. CPU y uso de memoria no están disponibles de forma fiable en móviles. Android e iOS no proporcionan a una app normal la dirección MAC física fiable del teléfono; Android puede devolver una MAC aleatoria o enmascarada y iOS restringe ese dato. El mapa móvil usa OpenStreetMap y necesita conexión a internet; no requiere clave de Google Maps.
 
 Los dispositivos se registran automáticamente desde el cliente de escritorio o la app móvil al iniciar sesión; la web no permite crear registros manuales. En la web, la portada presenta tarjetas compactas y de tamaño uniforme, con las conexiones activas primero; **Ver detalles** abre el mapa y las métricas y especificaciones que el equipo realmente reportó. **Mapa general** reúne en un mapa interactivo de OpenStreetMap las últimas ubicaciones compartidas por tus dispositivos, con la hora de cada reporte y acceso a sus datos individuales. Los campos sin datos y los valores marcadores de hardware desconocido se ocultan. En el cliente de escritorio, abre **Configuración** para gestionar el uso en segundo plano y activar por separado **Compartir la ubicación de este equipo** y **Compartir el nombre de la red Wi-Fi**; compartir datos está desactivado por defecto. La ubicación solicita permiso a Windows y solo se consulta cuando está activada. La precisión real depende de los servicios de ubicación y sensores disponibles en el equipo, por lo que un PC sin GPS puede reportar una zona aproximada. En otras plataformas de escritorio la ubicación nativa aún no está disponible.
+
+---
+
+## ⚡ Comandos esenciales
+
+| Tarea | Comando |
+|---|---|
+| Levantar API + MySQL + web | `docker compose up --build -d` |
+| Redesplegar solo la API tras cambios | `docker compose up --build -d backend` |
+| Ver logs de la API | `docker compose logs -f backend` |
+| Tests del backend (sin Java local) | `docker run --rm -v "$PWD/our-devices-backend":/src -v "$HOME/.m2":/root/.m2 -w /src maven:3.9.9-eclipse-temurin-21 mvn -B test` |
+| Web en desarrollo / build | `cd our-devices-frontend && npm run dev` · `npm run build` |
+| Móvil en desarrollo | `cd our-devices-mobile && npm start` |
+| Revisar el móvil | `npm run typecheck && npm run lint` |
+| Build móvil de desarrollo | `npx eas-cli@latest build -p android --profile development` |
+| APK para uso normal | `npx eas-cli@latest build -p android --profile preview` |
+| Bundle para Play Store | `npx eas-cli@latest build -p android --profile production` |
+| Instalar un APK por USB | `adb install -r archivo.apk` |
+
+El test `contextLoads` del backend necesita una base MySQL accesible; los demás corren sin base de datos.
 
 ---
 
@@ -197,7 +294,7 @@ Cada módulo tiene su propio archivo de configuración:
 - **Frontend web** → interfaz principal para usuarios.
 - **Cliente de escritorio** → ejecuta actualizaciones en segundo plano y muestra datos básicos.
 
-El agente reporta a `POST /devices/{id}/heartbeat`; el servidor registra la hora de recepción y marca el dispositivo offline si no recibe señales durante 90 segundos. El agente también intenta reportar su desconexión al cerrar. `GET /devices/me` devuelve los equipos de la cuenta autenticada y cada respuesta incluye el último snapshot de batería, CPU, memoria, almacenamiento, red y volumen de salida. El SSID de Wi-Fi solo se conserva si el dispositivo activa expresamente esa opción; al desactivarla, el servidor borra el nombre previamente almacenado. Se conserva solo el último snapshot, sin histórico. El backend determina el propietario a partir de la cuenta autenticada, no de un `userId` enviado por el cliente, y todas las operaciones sobre dispositivos, especificaciones y logs verifican esa propiedad.
+El agente reporta a `POST /devices/{id}/heartbeat`; el servidor registra la hora de recepción y marca el dispositivo offline si no recibe señales durante 90 segundos. Los reportes en segundo plano del móvil (`"background": true`) dejan el dispositivo en estado `background` (*Segundo plano*) durante 45 minutos y solo actualizan batería, red y ubicación. El agente también intenta reportar su desconexión al cerrar. `GET /devices/me` devuelve los equipos de la cuenta autenticada y cada respuesta incluye el último snapshot de batería, CPU, memoria, almacenamiento, red y volumen de salida. El SSID de Wi-Fi solo se conserva si el dispositivo activa expresamente esa opción; al desactivarla, el servidor borra el nombre previamente almacenado. Se conserva solo el último snapshot, sin histórico. El backend determina el propietario a partir de la cuenta autenticada, no de un `userId` enviado por el cliente, y todas las operaciones sobre dispositivos, especificaciones y logs verifican esa propiedad.
 
 ---
 
