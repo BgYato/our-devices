@@ -25,7 +25,7 @@ services:
       context: ./our-devices-backend
     restart: unless-stopped
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/our_devices?useSSL=false&serverTimezone=UTC
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/our_devices?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       # Si MYSQL_USER no está definido se mantiene root para no romper instalaciones existentes.
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-root}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-${MYSQL_ROOT_PASSWORD}}
