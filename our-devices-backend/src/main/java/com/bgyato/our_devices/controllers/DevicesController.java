@@ -6,6 +6,8 @@ import com.bgyato.our_devices.models.dto.device.DevicesCreateDTO;
 import com.bgyato.our_devices.models.dto.device.DevicesResponseDTO;
 import com.bgyato.our_devices.models.dto.device.DevicesUpdateDTO;
 import com.bgyato.our_devices.models.dto.device.DeviceHeartbeatDTO;
+import com.bgyato.our_devices.models.dto.device.DeviceHistoryResponseDTO;
+import com.bgyato.our_devices.services.impl.DeviceHistoryService;
 import com.bgyato.our_devices.services.interfaces.IDeviceService;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
@@ -24,6 +26,7 @@ public class DevicesController {
 
     private final IDeviceService deviceService;
     private final DeviceAgentTokenService agentTokenService;
+    private final DeviceHistoryService historyService;
 
     @PostMapping("")
     public ResponseEntity<DevicesResponseDTO> saveDevice(@Valid @RequestBody DevicesCreateDTO devicesCreateDTO,
@@ -85,6 +88,14 @@ public class DevicesController {
                                                  @AuthenticationPrincipal UserDetails user) {
         agentTokenService.revoke(id, user.getUsername());
         return ResponseEntity.noContent().build();
+    }
+
+    /** Métricas (una muestra cada 5 min) y sesiones de conexión de las últimas `hours` horas (máx. 30 días). */
+    @GetMapping("/{id}/history")
+    public ResponseEntity<DeviceHistoryResponseDTO> getHistory(@PathVariable String id,
+                                                               @RequestParam(defaultValue = "24") int hours,
+                                                               @AuthenticationPrincipal UserDetails user) {
+        return ResponseEntity.ok(historyService.getHistory(id, user.getUsername(), hours));
     }
 
     @PostMapping("/{id}/disconnect")

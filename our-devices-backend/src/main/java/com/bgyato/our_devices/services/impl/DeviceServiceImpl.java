@@ -37,6 +37,7 @@ public class DeviceServiceImpl implements IDeviceService {
     private final IUserRepository userRepository;
     private final IDeviceTypeRepository deviceTypeRepository;
     private final IDeviceTelemetryRepository telemetryRepository;
+    private final DeviceHistoryService historyService;
 
     @Override
     @Transactional
@@ -100,6 +101,8 @@ public class DeviceServiceImpl implements IDeviceService {
         Instant now = Instant.now();
 
         boolean background = Boolean.TRUE.equals(heartbeat.getBackground());
+        Instant previousLastSeen = device.getLastSeen() == null ? null : device.getLastSeen().toInstant();
+        String previousStatus = resolveStatus(device.isOnline(), device.isBackground(), previousLastSeen, now);
         device.setLastSeen(Date.from(now));
         device.setOnline(true);
         device.setBackground(background);
@@ -119,6 +122,7 @@ public class DeviceServiceImpl implements IDeviceService {
         }
         applyLocation(telemetry, heartbeat, now);
         telemetry.setCapturedAt(now);
+        historyService.recordHeartbeat(device, previousStatus, previousLastSeen, heartbeat, telemetry, now);
         device.setTelemetry(telemetry);
         telemetryRepository.save(telemetry);
 
@@ -131,6 +135,7 @@ public class DeviceServiceImpl implements IDeviceService {
         DeviceEntity device = findOwnedDevice(id, email);
         device.setOnline(false);
         device.setBackground(false);
+        historyService.recordDisconnect(device, Instant.now());
         deviceRepository.save(device);
     }
 
@@ -168,6 +173,8 @@ public class DeviceServiceImpl implements IDeviceService {
 
     private void applyFullTelemetry(DeviceTelemetryEntity telemetry, DeviceHeartbeatDTO heartbeat) {
         telemetry.setBatteryLevel(heartbeat.getBatteryLevel());
+        telemetry.setBatteryCharging(heartbeat.getBatteryCharging());
+        telemetry.setBatteryMinutesLeft(heartbeat.getBatteryMinutesLeft());
         telemetry.setCpuUsagePercent(heartbeat.getCpuUsagePercent());
         telemetry.setMemoryUsagePercent(heartbeat.getMemoryUsagePercent());
         telemetry.setFreeStorageMB(heartbeat.getFreeStorageMB());
@@ -190,6 +197,10 @@ public class DeviceServiceImpl implements IDeviceService {
     private void applyBackgroundTelemetry(DeviceTelemetryEntity telemetry, DeviceHeartbeatDTO heartbeat) {
         if (heartbeat.getBatteryLevel() != null) {
             telemetry.setBatteryLevel(heartbeat.getBatteryLevel());
+        }
+        if (heartbeat.getBatteryCharging() != null) {
+            telemetry.setBatteryCharging(heartbeat.getBatteryCharging());
+            telemetry.setBatteryMinutesLeft(heartbeat.getBatteryMinutesLeft());
         }
         if (heartbeat.getNetworkType() != null) {
             if (!heartbeat.getNetworkType().equalsIgnoreCase(String.valueOf(telemetry.getNetworkType()))) {
@@ -302,7 +313,9 @@ public class DeviceServiceImpl implements IDeviceService {
                         device.getTelemetry().getLocationAccuracyMeters(),
                         device.getTelemetry().getLocationCapturedAt(),
                         device.getTelemetry().getLocationSharingEnabled(),
-                        device.getTelemetry().getCapturedAt());
+                        device.getTelemetry().getCapturedAt(),
+                        device.getTelemetry().getBatteryCharging(),
+                        device.getTelemetry().getBatteryMinutesLeft());
 
         return new DevicesResponseDTO(
                 device.getId(),

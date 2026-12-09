@@ -37,6 +37,8 @@ class DeviceServiceImplTest {
     private IDeviceTypeRepository deviceTypeRepository;
     @Mock
     private IDeviceTelemetryRepository telemetryRepository;
+    @Mock
+    private DeviceHistoryService historyService;
 
     @InjectMocks
     private DeviceServiceImpl service;

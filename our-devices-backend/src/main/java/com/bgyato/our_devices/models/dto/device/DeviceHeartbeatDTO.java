@@ -21,6 +21,13 @@ public class DeviceHeartbeatDTO {
     @Max(100)
     private Integer batteryLevel;
 
+    /** null si el equipo no tiene batería o el sistema no lo informa. */
+    private Boolean batteryCharging;
+
+    /** Minutos de batería que estima el sistema; solo al descargar. */
+    @PositiveOrZero
+    private Integer batteryMinutesLeft;
+
     @Min(0)
     @Max(100)
     private Double cpuUsagePercent;
