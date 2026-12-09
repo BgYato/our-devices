@@ -322,7 +322,31 @@ class OurDevicesApp:
         self.qt_app.quit()
 
 
+def self_test() -> int:
+    """
+    `--self-test`: comprueba que el ejecutable empaquetado tiene sus archivos y módulos, sin abrir
+    ventanas ni tocar la sesión. Lo usa el script de empaquetado.
+    """
+    from ui.style import load_stylesheet
+
+    qt_app = QApplication.instance() or QApplication(sys.argv)
+    server = server_config.resolve()
+    assert load_stylesheet("dashboard.qss") and load_stylesheet("login.qss"), "faltan los estilos"
+    assert ENDPOINTS.get("heartbeat_device"), "config.json incompleto"
+    brand_icon()
+    # Con --windowed no hay consola (stdout es None): basta el código de salida.
+    print(
+        f"OurDevices {APP_VERSION} OK · servidor {server.label} ({server.api_url}) · "
+        f"empaquetado={server_config.is_packaged()} · selector={server_config.selector_enabled()}",
+        file=sys.stdout or open(os.devnull, "w"),
+    )
+    del qt_app
+    return 0
+
+
 def main() -> None:
+    if "--self-test" in sys.argv:
+        sys.exit(self_test())
     configure_logging()
     qt_app = QApplication(sys.argv)
     qt_app.setApplicationName("OurDevices")

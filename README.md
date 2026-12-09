@@ -141,6 +141,21 @@ La ventana muestra primero **Este equipo**: si está enviando su estado, cuándo
 
 Al iniciar sesión, el cliente vincula el equipo con la cuenta y recibe una **credencial propia del equipo** (`POST /devices/{id}/agent-token`). El agente reporta con ella (`Authorization: Device …`), que solo permite enviar el estado de ese equipo; por eso sigue funcionando aunque la sesión del usuario expire. Cerrar sesión o eliminar el equipo desde la web anula la credencial. Por defecto, cerrar la ventana deja el agente en la **bandeja del sistema**; desde allí se puede pausar el envío, abrir el panel web o salir. En **Configuración** se gestionan la privacidad, el inicio automático con el sistema (arranca solo en la bandeja con `--background`) y el uso en segundo plano, y se puede abrir la carpeta de registros. Abrir la app una segunda vez muestra la ventana ya abierta.
 
+#### 📦 Generar el ejecutable
+```bash
+cd our-devices-client
+venv\Scripts\activate            # Linux/macOS: source venv/bin/activate
+pip install -r requirements-build.txt
+python build.py
+```
+O, en Windows, la opción **10** de `admin.ps1`, que crea el entorno si falta, instala lo necesario y abre la carpeta del resultado.
+
+`build.py` usa PyInstaller y deja en `our-devices-client/dist/`:
+- la carpeta `OurDevices/` con `OurDevices.exe` (sin consola, con el icono de la app) y `environments.json` al lado;
+- un `.zip` listo para entregar, por ejemplo `OurDevices-1.1.0-windows-amd64.zip`.
+
+Antes de comprimir, el script ejecuta el ejecutable con `--self-test`: comprueba que tiene sus archivos y que apunta a producción, sin abrir ventanas. El ejecutable se genera para el sistema donde corres el script: el `.exe` se genera en Windows. La versión sale de `version.py`; súbela antes de cada entrega. `build/` y `dist/` están en `.gitignore`.
+
 ### 🌐 Frontend
 ```bash
 cd our-devices-frontend
@@ -266,6 +281,9 @@ Los dispositivos se registran automáticamente desde el cliente de escritorio o 
 | APK para uso normal | `npx eas-cli@latest build -p android --profile preview` |
 | Bundle para Play Store | `npx eas-cli@latest build -p android --profile production` |
 | Instalar un APK por USB | `adb install -r archivo.apk` |
+| Ejecutable del cliente de escritorio | `cd our-devices-client && python build.py` (con el venv activo y `requirements-build.txt`) |
+| Cliente apuntando a Docker local | `OURDEVICES_ENV=docker python main.py` |
+| Web en desarrollo contra Docker | `API_ENV=docker npm run dev` |
 
 El test `contextLoads` del backend necesita una base MySQL accesible; los demás corren sin base de datos.
 

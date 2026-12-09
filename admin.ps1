@@ -89,6 +89,34 @@ function Test-TunnelToken {
     return [bool]$tokenLine
 }
 
+function Build-DesktopClient {
+    # Genera OurDevices.exe (carpeta y .zip) en our-devices-client\dist con build.py.
+    $clientPath = Join-Path $root "our-devices-client"
+    $venvPython = Join-Path $clientPath "venv\Scripts\python.exe"
+
+    Push-Location $clientPath
+    try {
+        if (-not (Test-Path $venvPython)) {
+            Write-Host "Creando el entorno virtual del cliente..."
+            & python -m venv venv
+            if ($LASTEXITCODE -ne 0) { Write-Warning "No se pudo crear el entorno virtual (instala Python 3)."; return }
+        }
+        Write-Host "Instalando dependencias de empaquetado..."
+        & $venvPython -m pip install --quiet -r requirements-build.txt
+        if ($LASTEXITCODE -ne 0) { Write-Warning "No se pudieron instalar las dependencias."; return }
+        & $venvPython build.py
+        if ($LASTEXITCODE -eq 0) {
+            Start-Process explorer.exe (Join-Path $clientPath "dist")
+        }
+        else {
+            Write-Warning "El empaquetado fallo (codigo $LASTEXITCODE)."
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
 function Show-Menu {
     Clear-Host
     Write-Host "OurDevices - panel de desarrollo y Docker"
@@ -103,6 +131,7 @@ function Show-Menu {
     Write-Host " 7. Ver estado de Docker"
     Write-Host " 8. Ver logs de un servicio Docker"
     Write-Host " 9. Detener contenedores Docker (conserva los datos)"
+    Write-Host "10. Empaquetar el cliente de escritorio (OurDevices.exe)"
     Write-Host " 0. Salir"
     Write-Host ""
 }
@@ -112,6 +141,10 @@ while ($true) {
     $choice = Read-Host "Selecciona una opcion"
 
     switch ($choice) {
+        "10" {
+            Build-DesktopClient
+            Read-Host "Presiona Enter para volver al menu" | Out-Null
+        }
         "1" {
             Start-LocalDevelopment
             Read-Host "Presiona Enter para volver al menu" | Out-Null
