@@ -1,9 +1,11 @@
 import * as Location from "expo-location";
-import * as SecureStore from "expo-secure-store";
-import { Redirect, router, useFocusEffect } from "expo-router";
+import { Redirect, router } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,10 +13,10 @@ import {
   View,
 } from "react-native";
 import { isDeviceMetricsAvailable } from "../../modules/device-metrics";
+import { applyBackgroundMode } from "../background/control";
+import { ensureMobileDevice } from "../mobileDevice";
+import { BackgroundMode, usePrivacyPreferences } from "../preferences";
 import { useSession } from "../session";
-
-const LOCATION_KEY_PREFIX = "ourdevices.location-sharing.";
-const WIFI_SSID_KEY_PREFIX = "ourdevices.wifi-ssid-sharing.";
 
 const colors = {
   background: "#080e1a",
@@ -29,11 +31,47 @@ const colors = {
   red: "#fca5a5",
 };
 
+const BACKGROUND_OPTIONS: {
+  mode: BackgroundMode;
+  title: string;
+  description: string;
+  cost: string;
+}[] = [
+  {
+    mode: "off",
+    title: "Solo con la app abierta",
+    description: "Reporta cada 30 s mientras usas OurDevices. Al minimizarla, aparece desconectado.",
+    cost: "Sin consumo en segundo plano",
+  },
+  {
+    mode: "saver",
+    title: "Ahorro",
+    description:
+      "El sistema despierta la app cada 15 minutos o más para enviar batería y tipo de red. Aparece como «Segundo plano». La ubicación queda como la última vista con la app abierta.",
+    cost: "Consumo muy bajo · sin notificación",
+  },
+  {
+    mode: "location",
+    title: "Ubicación en segundo plano",
+    description:
+      "Además del modo ahorro, envía la ubicación aproximada cuando el teléfono se mueve unos 200 m. Requiere «Compartir ubicación» y el permiso «Permitir todo el tiempo».",
+    cost:
+      Platform.OS === "android"
+        ? "Consumo bajo o medio · notificación fija"
+        : "Consumo bajo o medio",
+  },
+];
+
+function errorText(error: unknown, fallback: string) {
+  return error instanceof Error ? `${fallback}: ${error.message}` : `${fallback}.`;
+}
+
 function PrivacyOption({
   title,
   description,
   enabled,
   disabled,
+  unavailable,
   message,
   onToggle,
 }: {
@@ -41,6 +79,7 @@ function PrivacyOption({
   description: string;
   enabled: boolean;
   disabled: boolean;
+  unavailable?: boolean;
   message: string;
   onToggle: () => void;
 }) {
@@ -63,129 +102,172 @@ function PrivacyOption({
         ]}
       >
         <Text style={styles.toggleText}>
-          {disabled && !isDeviceMetricsAvailable ? "No disponible" : enabled ? "Activada" : "Desactivada"}
+          {unavailable ? "No disponible" : enabled ? "Activada" : "Desactivada"}
         </Text>
       </Pressable>
     </View>
   );
 }
 
+/** Explica el permiso antes de pedirlo: en Android 11+ el sistema abre la pantalla de ajustes. */
+function confirmBackgroundPermission(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      "Ubicación todo el tiempo",
+      Platform.OS === "android"
+        ? "Para reportar la ubicación con la app cerrada, en la siguiente pantalla elige «Permitir todo el tiempo»."
+        : "Para reportar la ubicación con la app cerrada, iOS te pedirá permitir el acceso «Siempre».",
+      [
+        { text: "Cancelar", style: "cancel", onPress: () => resolve(false) },
+        { text: "Continuar", onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+}
+
 export default function SettingsRoute() {
   const { token, user, loading } = useSession();
-  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
-  const [locationSharingEnabled, setLocationSharingEnabled] = useState(false);
-  const [wifiSsidSharingEnabled, setWifiSsidSharingEnabled] = useState(false);
+  const { status, preferences, error: preferencesError, update } = usePrivacyPreferences(user?.id);
+  const [busy, setBusy] = useState(false);
   const [locationMessage, setLocationMessage] = useState("");
   const [wifiSsidMessage, setWifiSsidMessage] = useState("");
+  const [backgroundMessage, setBackgroundMessage] = useState("");
+  const [showOpenSettings, setShowOpenSettings] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!user) return;
-      let active = true;
-      setPreferencesLoaded(false);
-      Promise.all([
-        SecureStore.getItemAsync(`${LOCATION_KEY_PREFIX}${user.id}`),
-        SecureStore.getItemAsync(`${WIFI_SSID_KEY_PREFIX}${user.id}`),
-      ])
-        .then(([locationValue, wifiValue]) => {
-          if (!active) return;
-          setLocationSharingEnabled(locationValue === "true");
-          setWifiSsidSharingEnabled(wifiValue === "true");
-          setLocationMessage("");
-          setWifiSsidMessage("");
-        })
-        .catch((error: unknown) => {
-          if (!active) return;
-          setLocationMessage(
-            error instanceof Error
-              ? `No se pudieron leer las preferencias: ${error.message}`
-              : "No se pudieron leer las preferencias de privacidad.",
-          );
-        })
-        .finally(() => {
-          if (active) setPreferencesLoaded(true);
-        });
-      return () => {
-        active = false;
-      };
-    }, [user]),
+  /** Aplica el modo en el teléfono y, solo si funcionó, lo guarda como preferencia. */
+  const applyMode = useCallback(
+    async (mode: BackgroundMode, shareLocation: boolean) => {
+      if (!token || !user) return;
+      const deviceId = await ensureMobileDevice(token, user);
+      await applyBackgroundMode({ token, userId: user.id, deviceId, mode, shareLocation });
+      await update({ backgroundMode: mode });
+    },
+    [token, user, update],
   );
 
-  const toggleLocationSharing = useCallback(async () => {
-    if (!user) return;
-    if (locationSharingEnabled) {
-      try {
-        await SecureStore.setItemAsync(`${LOCATION_KEY_PREFIX}${user.id}`, "false");
-        setLocationSharingEnabled(false);
-        setLocationMessage(
-          "La ubicación dejará de compartirse y se eliminará del servidor al sincronizar.",
-        );
-      } catch (error) {
-        setLocationMessage(
-          error instanceof Error
-            ? `No se pudo guardar el cambio: ${error.message}`
-            : "No se pudo guardar el cambio de ubicación.",
-        );
-      }
-      return;
-    }
-
+  const run = useCallback(async (task: () => Promise<void>) => {
+    setBusy(true);
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.status !== "granted") {
-        setLocationMessage(
-          "No se activó. Concede permiso de ubicación mientras usas la app en los ajustes del teléfono.",
-        );
-        return;
-      }
-      await SecureStore.setItemAsync(`${LOCATION_KEY_PREFIX}${user.id}`, "true");
-      setLocationSharingEnabled(true);
-      setLocationMessage("Se compartirá mientras la app esté abierta.");
-    } catch (error) {
-      setLocationMessage(
-        error instanceof Error
-          ? `No se pudo activar la ubicación: ${error.message}`
-          : "No se pudo activar la ubicación.",
-      );
+      await task();
+    } finally {
+      setBusy(false);
     }
-  }, [locationSharingEnabled, user]);
+  }, []);
 
-  const toggleWifiSsidSharing = useCallback(async () => {
-    if (!user) return;
-    if (wifiSsidSharingEnabled) {
-      try {
-        await SecureStore.setItemAsync(`${WIFI_SSID_KEY_PREFIX}${user.id}`, "false");
-        setWifiSsidSharingEnabled(false);
-        setWifiSsidMessage("El nombre de red se borrará del servidor en la próxima sincronización.");
-      } catch (error) {
-        setWifiSsidMessage(
-          error instanceof Error
-            ? `No se pudo guardar el cambio: ${error.message}`
-            : "No se pudo guardar la preferencia de red Wi-Fi.",
-        );
-      }
-      return;
-    }
+  const toggleLocationSharing = useCallback(
+    () =>
+      run(async () => {
+        if (!preferences) return;
+        setBackgroundMessage("");
+        if (preferences.locationSharing) {
+          try {
+            await update({ locationSharing: false });
+            // Sin ubicación, el modo con ubicación ya no tiene sentido: pasa a ahorro.
+            if (preferences.backgroundMode !== "off") {
+              await applyMode(
+                preferences.backgroundMode === "location" ? "saver" : preferences.backgroundMode,
+                false,
+              );
+            }
+            setLocationMessage(
+              preferences.backgroundMode === "location"
+                ? "Ubicación desactivada. El segundo plano pasó a modo ahorro."
+                : "La ubicación dejará de compartirse y se eliminará del servidor al sincronizar.",
+            );
+          } catch (error) {
+            setLocationMessage(errorText(error, "No se pudo guardar el cambio"));
+          }
+          return;
+        }
 
-    try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.status !== "granted") {
-        setWifiSsidMessage(
-          "No se activó. El sistema requiere permiso de ubicación para consultar el SSID.",
-        );
-        return;
-      }
-      await SecureStore.setItemAsync(`${WIFI_SSID_KEY_PREFIX}${user.id}`, "true");
-      setWifiSsidSharingEnabled(true);
-      setWifiSsidMessage("Se comparte el nombre de red, nunca la contraseña.");
-    } catch (error) {
-      setWifiSsidMessage(
-        error instanceof Error
-          ? `No se pudo activar la lectura de la red: ${error.message}`
-          : "No se pudo activar el nombre de la red.",
-      );
-    }
-  }, [user, wifiSsidSharingEnabled]);
+        try {
+          const permission = await Location.requestForegroundPermissionsAsync();
+          if (permission.status !== "granted") {
+            setLocationMessage(
+              "No se activó. Concede permiso de ubicación mientras usas la app en los ajustes del teléfono.",
+            );
+            return;
+          }
+          await update({ locationSharing: true });
+          if (preferences.backgroundMode !== "off") {
+            await applyMode(preferences.backgroundMode, true);
+          }
+          setLocationMessage("Se compartirá mientras la app esté abierta.");
+        } catch (error) {
+          setLocationMessage(errorText(error, "No se pudo activar la ubicación"));
+        }
+      }),
+    [preferences, update, applyMode, run],
+  );
+
+  const toggleWifiSsidSharing = useCallback(
+    () =>
+      run(async () => {
+        if (!preferences) return;
+        if (preferences.wifiSsidSharing) {
+          try {
+            await update({ wifiSsidSharing: false });
+            setWifiSsidMessage("El nombre de red se borrará del servidor en la próxima sincronización.");
+          } catch (error) {
+            setWifiSsidMessage(errorText(error, "No se pudo guardar el cambio"));
+          }
+          return;
+        }
+        try {
+          const permission = await Location.requestForegroundPermissionsAsync();
+          if (permission.status !== "granted") {
+            setWifiSsidMessage(
+              "No se activó. El sistema requiere permiso de ubicación para consultar el SSID.",
+            );
+            return;
+          }
+          await update({ wifiSsidSharing: true });
+          setWifiSsidMessage("Se comparte el nombre de red, nunca la contraseña.");
+        } catch (error) {
+          setWifiSsidMessage(errorText(error, "No se pudo activar el nombre de la red"));
+        }
+      }),
+    [preferences, update, run],
+  );
+
+  const selectBackgroundMode = useCallback(
+    (mode: BackgroundMode) =>
+      run(async () => {
+        if (!preferences || mode === preferences.backgroundMode) return;
+        setShowOpenSettings(false);
+        setBackgroundMessage("");
+        try {
+          if (mode === "location") {
+            if (!preferences.locationSharing) {
+              setBackgroundMessage("Activa primero «Compartir ubicación».");
+              return;
+            }
+            const current = await Location.getBackgroundPermissionsAsync();
+            if (current.status !== "granted") {
+              if (!(await confirmBackgroundPermission())) return;
+              const requested = await Location.requestBackgroundPermissionsAsync();
+              if (requested.status !== "granted") {
+                setBackgroundMessage(
+                  "No se activó: falta el permiso «Permitir todo el tiempo». Puedes concederlo en los ajustes del teléfono.",
+                );
+                setShowOpenSettings(true);
+                return;
+              }
+            }
+          }
+          await applyMode(mode, preferences.locationSharing);
+          setBackgroundMessage(
+            mode === "off"
+              ? "El teléfono solo reportará con la app abierta."
+              : "Listo. Si el teléfono tiene ahorro de batería estricto, puede retrasar los reportes.",
+          );
+        } catch (error) {
+          setBackgroundMessage(errorText(error, "No se pudo cambiar el modo"));
+        }
+      }),
+    [preferences, applyMode, run],
+  );
 
   if (loading) {
     return (
@@ -206,19 +288,21 @@ export default function SettingsRoute() {
           <Text style={styles.eyebrow}>PREFERENCIAS</Text>
           <Text style={styles.title}>Privacidad y permisos</Text>
           <Text style={styles.subtitle}>
-            Tú decides qué información comparte este teléfono. Ambas opciones son independientes.
+            Tú decides qué información comparte este teléfono y cuándo.
           </Text>
         </View>
 
-        {!preferencesLoaded ? (
+        {status === "loading" ? (
           <ActivityIndicator color={colors.blue} size="small" />
+        ) : !preferences ? (
+          <Text style={styles.error}>{preferencesError}</Text>
         ) : (
           <>
             <PrivacyOption
               title="Compartir ubicación"
               description="Envía la ubicación aproximada mientras OurDevices está abierto. Al desactivarla, la posición guardada se elimina al sincronizar."
-              enabled={locationSharingEnabled}
-              disabled={!preferencesLoaded}
+              enabled={preferences.locationSharing}
+              disabled={busy}
               message={locationMessage}
               onToggle={() => void toggleLocationSharing()}
             />
@@ -229,18 +313,66 @@ export default function SettingsRoute() {
                   ? "Envía el SSID actual, nunca la contraseña. En Android debes activar esta opción, conceder permiso de ubicación y mantener encendido el servicio de ubicación del teléfono. Esto no comparte coordenadas."
                   : "Requiere un development build para incluir el módulo nativo. Expo Go no puede leer el SSID."
               }
-              enabled={wifiSsidSharingEnabled}
-              disabled={!preferencesLoaded || !isDeviceMetricsAvailable}
+              enabled={preferences.wifiSsidSharing}
+              disabled={busy || !isDeviceMetricsAvailable}
+              unavailable={!isDeviceMetricsAvailable}
               message={wifiSsidMessage}
               onToggle={() => void toggleWifiSsidSharing()}
             />
+
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Segundo plano</Text>
+              <Text style={styles.sectionSubtitle}>
+                Mantiene este teléfono visible en tu cuenta con la app cerrada.
+              </Text>
+            </View>
+            {BACKGROUND_OPTIONS.map((option) => {
+              const selected = preferences.backgroundMode === option.mode;
+              const blocked = option.mode === "location" && !preferences.locationSharing;
+              return (
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected, disabled: busy }}
+                  disabled={busy}
+                  key={option.mode}
+                  onPress={() => void selectBackgroundMode(option.mode)}
+                  style={[
+                    styles.modeCard,
+                    selected && styles.modeCardSelected,
+                    blocked && styles.modeCardBlocked,
+                  ]}
+                >
+                  <View style={[styles.radio, selected && styles.radioSelected]}>
+                    {selected ? <View style={styles.radioDot} /> : null}
+                  </View>
+                  <View style={styles.optionCopy}>
+                    <Text style={styles.optionTitle}>{option.title}</Text>
+                    <Text style={styles.optionDescription}>{option.description}</Text>
+                    <Text style={styles.modeCost}>{option.cost}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+            {busy ? <ActivityIndicator color={colors.blue} size="small" /> : null}
+            {backgroundMessage ? <Text style={styles.message}>{backgroundMessage}</Text> : null}
+            {showOpenSettings ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void Linking.openSettings()}
+                style={styles.settingsLink}
+              >
+                <Text style={styles.settingsLinkText}>Abrir ajustes del teléfono</Text>
+              </Pressable>
+            ) : null}
           </>
         )}
 
         <View style={styles.infoCard}>
           <Text style={styles.infoTitle}>Métricas del dispositivo</Text>
           <Text style={styles.infoDescription}>
-            El tipo de conexión y el volumen de audio se reportan automáticamente cuando el sistema los permite. En Expo Go, el volumen y el SSID no están disponibles.
+            El tipo de conexión y el volumen de audio se reportan automáticamente cuando el sistema
+            los permite. En segundo plano solo se envían batería, tipo de red y ubicación (si la
+            compartes). En Expo Go, el volumen, el SSID y el segundo plano no están disponibles.
           </Text>
         </View>
       </ScrollView>
@@ -291,6 +423,37 @@ const styles = StyleSheet.create({
   toggleEnabled: { backgroundColor: "#064e3b" },
   toggleDisabled: { opacity: 0.5 },
   toggleText: { color: colors.text, fontSize: 10, fontWeight: "700" },
+  sectionHeader: { marginTop: 14 },
+  sectionTitle: { color: colors.text, fontSize: 18, fontWeight: "700" },
+  sectionSubtitle: { marginTop: 4, color: colors.muted, fontSize: 12, lineHeight: 17 },
+  modeCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+  },
+  modeCardSelected: { borderColor: colors.blue, backgroundColor: colors.surfaceRaised },
+  modeCardBlocked: { opacity: 0.6 },
+  modeCost: { marginTop: 8, color: colors.green, fontSize: 11, fontWeight: "700" },
+  radio: {
+    width: 18,
+    height: 18,
+    marginTop: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: colors.muted,
+    borderRadius: 9,
+  },
+  radioSelected: { borderColor: colors.blue },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.blue },
+  settingsLink: { alignSelf: "flex-start" },
+  settingsLinkText: { color: colors.blue, fontSize: 13, fontWeight: "700" },
+  error: { color: colors.red, fontSize: 13, lineHeight: 19 },
   infoCard: {
     marginTop: 4,
     padding: 16,

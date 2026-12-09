@@ -1,5 +1,6 @@
 import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import "../background/tasks";
 import { SessionProvider } from "../session";
 
 const navigationTheme = {

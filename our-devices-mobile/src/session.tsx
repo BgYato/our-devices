@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { ApiError, apiRequest } from "./api";
+import { disableBackgroundReporting } from "./background/control";
 import { User } from "./types";
 
 const TOKEN_KEY = "ourdevices.auth-token";
@@ -69,10 +70,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    // Al cerrar sesión el teléfono deja de reportar también en segundo plano.
+    await disableBackgroundReporting(token).catch((error: unknown) => {
+      console.warn("No se pudo detener el reporte en segundo plano:", error);
+    });
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
     setUser(null);
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     let active = true;

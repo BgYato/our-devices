@@ -1,10 +1,4 @@
-import * as Battery from "expo-battery";
-import * as Device from "expo-device";
-import * as FileSystem from "expo-file-system";
-import * as Location from "expo-location";
-import * as Network from "expo-network";
-import * as SecureStore from "expo-secure-store";
-import { Redirect, router, useFocusEffect } from "expo-router";
+import { Redirect, router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -18,18 +12,18 @@ import {
   View,
 } from "react-native";
 import { ApiError, apiRequest } from "../api";
+import { readBackgroundConfig } from "../background/config";
+import { applyBackgroundMode } from "../background/control";
 import {
-  getDeviceMetrics,
-  isDeviceMetricsAvailable,
-} from "../../modules/device-metrics";
+  ensureMobileDevice,
+  sendBackgroundHeartbeat,
+  sendForegroundHeartbeat,
+} from "../mobileDevice";
+import { usePrivacyPreferences } from "../preferences";
 import { useSession } from "../session";
-import { DeviceRecord, User } from "../types";
+import { DeviceRecord } from "../types";
 
-const DEVICE_KEY_PREFIX = "ourdevices.registered-device.";
-const LOCATION_KEY_PREFIX = "ourdevices.location-sharing.";
-const WIFI_SSID_KEY_PREFIX = "ourdevices.wifi-ssid-sharing.";
 const SYNC_INTERVAL_MS = 30_000;
-const BYTES_PER_MB = 1024 * 1024;
 
 const colors = {
   background: "#080e1a",
@@ -43,21 +37,9 @@ const colors = {
   cyan: "#22d3ee",
   purple: "#a78bfa",
   green: "#34d399",
+  sky: "#38bdf8",
   red: "#fca5a5",
 };
-
-function getPhoneInfo() {
-  const model =
-    [Device.manufacturer, Device.modelName].filter(Boolean).join(" ") ||
-    Device.deviceName ||
-    "Teléfono";
-  return {
-    name: Device.deviceName || model,
-    model,
-    osName: Device.osName || Platform.OS,
-    osVersion: Device.osVersion || "Desconocida",
-  };
-}
 
 function getNetworkLabel(value: string | null | undefined): string {
   const labels: Record<string, string> = {
@@ -70,153 +52,23 @@ function getNetworkLabel(value: string | null | undefined): string {
   return value ? labels[value] || value : "Sin datos";
 }
 
-function isOnline(device: DeviceRecord) {
-  return device.status
-    ? device.status.toLowerCase() === "online"
-    : Boolean(device.isOnline);
+type Presence = "online" | "background" | "offline";
+
+function getPresence(device: DeviceRecord): Presence {
+  const status = device.status?.toLowerCase();
+  if (status === "online" || status === "background") return status;
+  if (status) return "offline";
+  return device.isOnline ? "online" : "offline";
 }
 
-async function getBatteryPercent(): Promise<number | null> {
-  try {
-    const level = await Battery.getBatteryLevelAsync();
-    return level < 0 ? null : Math.round(level * 100);
-  } catch {
-    return null;
-  }
-}
+const PRESENCE_LABELS: Record<Presence, string> = {
+  online: "En línea",
+  background: "Segundo plano",
+  offline: "Desconectado",
+};
 
-function getStorageCapacity(): {
-  freeStorageMB: number | null;
-  totalStorageMB: number | null;
-} {
-  const freeBytes = FileSystem.Paths.availableDiskSpace;
-  const totalBytes = FileSystem.Paths.totalDiskSpace;
-  return {
-    freeStorageMB:
-      Number.isFinite(freeBytes) && freeBytes >= 0 ? Math.floor(freeBytes / BYTES_PER_MB) : null,
-    totalStorageMB:
-      Number.isFinite(totalBytes) && totalBytes >= 0 ? Math.floor(totalBytes / BYTES_PER_MB) : null,
-  };
-}
-
-async function ensureMobileDevice(token: string, user: User): Promise<string> {
-  const storageKey = `${DEVICE_KEY_PREFIX}${user.id}`;
-  const savedDeviceId = await SecureStore.getItemAsync(storageKey);
-
-  if (savedDeviceId) {
-    try {
-      await apiRequest<DeviceRecord>(`/devices/${savedDeviceId}`, { token });
-      return savedDeviceId;
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 404) throw error;
-      await SecureStore.deleteItemAsync(storageKey);
-    }
-  }
-
-  const info = getPhoneInfo();
-  const devices = await apiRequest<DeviceRecord[]>("/devices/me", { token });
-  const existingDevice = devices.find(
-    (device) =>
-      device.deviceTypeName === "Móvil" &&
-      device.name === info.name &&
-      device.osName === info.osName,
-  );
-  if (existingDevice) {
-    await SecureStore.setItemAsync(storageKey, existingDevice.id);
-    return existingDevice.id;
-  }
-
-  const registeredDevice = await apiRequest<DeviceRecord>("/devices", {
-    method: "POST",
-    token,
-    body: {
-      deviceTypeName: "Móvil",
-      name: info.name,
-      customName: info.name,
-      hostname: info.model,
-      osName: info.osName,
-      osVersion: info.osVersion,
-    },
-  });
-  await SecureStore.setItemAsync(storageKey, registeredDevice.id);
-  return registeredDevice.id;
-}
-
-async function sendHeartbeat(
-  token: string,
-  deviceId: string,
-  locationSharingEnabled: boolean,
-  wifiSsidSharingEnabled: boolean,
-): Promise<string | null> {
-  const canShareWifiSsid = wifiSsidSharingEnabled && isDeviceMetricsAvailable;
-  const storage = getStorageCapacity();
-  let location: {
-    latitude: number | null;
-    longitude: number | null;
-    accuracyMeters: number | null;
-  } = { latitude: null, longitude: null, accuracyMeters: null };
-  let locationError: string | null = null;
-
-  if (locationSharingEnabled) {
-    try {
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      location = {
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        accuracyMeters: position.coords.accuracy,
-      };
-    } catch (error) {
-      locationError =
-        error instanceof Error
-          ? `No se pudo obtener la ubicación: ${error.message}`
-          : "No se pudo obtener la ubicación. Revisa que el servicio de ubicación esté activo.";
-    }
-  }
-
-  let networkType: string | null = null;
-  try {
-    const network = await Network.getNetworkStateAsync();
-    networkType = network.type ?? null;
-  } catch (error) {
-    console.warn("No se pudo consultar el tipo de red:", error);
-  }
-
-  let systemMetrics = {
-    wifiSsid: null as string | null,
-    audioVolumePercent: null as number | null,
-    audioMuted: null as boolean | null,
-  };
-  try {
-    systemMetrics = await getDeviceMetrics(canShareWifiSsid);
-  } catch (error) {
-    console.warn("No se pudieron consultar las métricas nativas del dispositivo:", error);
-  }
-
-  await apiRequest(`/devices/${deviceId}/heartbeat`, {
-    method: "POST",
-    token,
-    body: {
-      batteryLevel: await getBatteryPercent(),
-      cpuUsagePercent: null,
-      memoryUsagePercent: null,
-      freeStorageMB: storage.freeStorageMB,
-      totalStorageMB: storage.totalStorageMB,
-      totalMemoryMB:
-        Device.totalMemory != null ? Math.floor(Device.totalMemory / BYTES_PER_MB) : null,
-      networkType,
-      wifiSsid: systemMetrics.wifiSsid,
-      wifiSsidSharingEnabled: canShareWifiSsid,
-      audioVolumePercent: systemMetrics.audioVolumePercent,
-      audioMuted: systemMetrics.audioMuted,
-      latitude: location.latitude,
-      longitude: location.longitude,
-      locationAccuracyMeters: location.accuracyMeters,
-      locationSharingEnabled,
-    },
-  });
-  return locationError;
+function isActive(device: DeviceRecord) {
+  return getPresence(device) !== "offline";
 }
 
 function Metric({
@@ -244,9 +96,7 @@ function Metric({
 
 function DeviceCard({ device }: { device: DeviceRecord }) {
   const [expanded, setExpanded] = useState(false);
-  const online = device.status
-    ? device.status.toLowerCase() === "online"
-    : Boolean(device.isOnline);
+  const presence = getPresence(device);
   const telemetry = device.telemetry;
   const battery = telemetry?.batteryLevel ?? device.batteryLevel;
   return (
@@ -258,10 +108,10 @@ function DeviceCard({ device }: { device: DeviceRecord }) {
             {device.customName || device.name || "Sin nombre"}
           </Text>
         </View>
-        <View style={[styles.statusPill, online ? styles.onlinePill : styles.offlinePill]}>
-          <View style={[styles.statusDot, online ? styles.onlineDot : styles.offlineDot]} />
-          <Text style={[styles.statusText, online ? styles.onlineText : styles.offlineText]}>
-            {online ? "En línea" : "Desconectado"}
+        <View style={[styles.statusPill, styles[`${presence}Pill`]]}>
+          <View style={[styles.statusDot, styles[`${presence}Dot`]]} />
+          <Text style={[styles.statusText, styles[`${presence}Text`]]}>
+            {PRESENCE_LABELS[presence]}
           </Text>
         </View>
       </View>
@@ -343,73 +193,27 @@ function DeviceCard({ device }: { device: DeviceRecord }) {
 
 export default function DashboardRoute() {
   const { token, user, loading, signOut } = useSession();
+  const preferencesState = usePrivacyPreferences(user?.id);
+  const preferences = preferencesState.preferences;
+  const preferencesSettled = preferencesState.status !== "loading";
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [locationMessage, setLocationMessage] = useState("");
-  const [locationSharingEnabled, setLocationSharingEnabled] = useState(false);
-  const [locationPreferenceUserId, setLocationPreferenceUserId] = useState<string | null>(null);
-  const [wifiSsidSharingEnabled, setWifiSsidSharingEnabled] = useState(false);
-  const [wifiPreferenceUserId, setWifiPreferenceUserId] = useState<string | null>(null);
-  const preferencesLoaded = Boolean(
-    user &&
-      locationPreferenceUserId === user.id &&
-      wifiPreferenceUserId === user.id,
-  );
+  const [backgroundMessage, setBackgroundMessage] = useState("");
   const [lastSync, setLastSync] = useState<Date | null>(null);
   const syncInProgress = useRef(false);
   const mobileDeviceId = useRef<string | null>(null);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (!user) return;
-      let active = true;
-      setLocationPreferenceUserId(null);
-      setWifiPreferenceUserId(null);
-      Promise.all([
-        SecureStore.getItemAsync(`${LOCATION_KEY_PREFIX}${user.id}`),
-        SecureStore.getItemAsync(`${WIFI_SSID_KEY_PREFIX}${user.id}`),
-      ])
-        .then(([locationValue, wifiValue]) => {
-          if (!active) return;
-          setLocationSharingEnabled(locationValue === "true");
-          setWifiSsidSharingEnabled(wifiValue === "true");
-          setLocationPreferenceUserId(user.id);
-          setWifiPreferenceUserId(user.id);
-        })
-        .catch((error: unknown) => {
-          if (!active) return;
-          setLocationSharingEnabled(false);
-          setWifiSsidSharingEnabled(false);
-          setErrorMessage(
-            error instanceof Error
-              ? `No se pudo leer la preferencia de ubicación: ${error.message}`
-              : "No se pudo leer la preferencia de ubicación.",
-          );
-        })
-        .finally(() => {
-          if (active) setLocationPreferenceUserId(user.id);
-          if (active) setWifiPreferenceUserId(user.id);
-        });
-      return () => {
-        active = false;
-      };
-    }, [user]),
-  );
+  const backgroundChecked = useRef(false);
 
   const syncDevices = useCallback(async () => {
-    if (!token || !user || !preferencesLoaded || syncInProgress.current) return;
+    if (!token || !user || !preferencesSettled || syncInProgress.current) return;
     syncInProgress.current = true;
     setRefreshing(true);
     try {
       const deviceId = await ensureMobileDevice(token, user);
       mobileDeviceId.current = deviceId;
-      const locationError = await sendHeartbeat(
-        token,
-        deviceId,
-        locationSharingEnabled,
-        wifiSsidSharingEnabled,
-      );
+      const locationError = await sendForegroundHeartbeat(token, deviceId, preferences);
       const latestDevices = await apiRequest<DeviceRecord[]>("/devices/me", { token });
       setDevices(latestDevices);
       setLastSync(new Date());
@@ -428,15 +232,44 @@ export default function DashboardRoute() {
       syncInProgress.current = false;
       setRefreshing(false);
     }
-  }, [token, user, signOut, preferencesLoaded, locationSharingEnabled, wifiSsidSharingEnabled]);
+  }, [token, user, signOut, preferencesSettled, preferences]);
 
-  const disconnectMobileDevice = useCallback(async () => {
-    if (!token || !mobileDeviceId.current) return;
-    try {
-      await apiRequest(`/devices/${mobileDeviceId.current}/disconnect`, {
-        method: "POST",
-        token,
+  // Una vez por sesión: reanuda el segundo plano elegido (tras reiniciar, volver a iniciar
+  // sesión o conceder de nuevo un permiso). Necesita el id del teléfono del primer sync.
+  useEffect(() => {
+    if (!token || !user || !preferences || !lastSync || backgroundChecked.current) return;
+    const deviceId = mobileDeviceId.current;
+    if (!deviceId) return;
+    backgroundChecked.current = true;
+    if (preferences.backgroundMode === "off") return;
+    applyBackgroundMode({
+      token,
+      userId: user.id,
+      deviceId,
+      mode: preferences.backgroundMode,
+      shareLocation: preferences.locationSharing,
+    })
+      .then(() => setBackgroundMessage(""))
+      .catch((error: unknown) => {
+        setBackgroundMessage(
+          error instanceof Error
+            ? `El reporte en segundo plano está en pausa: ${error.message}`
+            : "El reporte en segundo plano está en pausa.",
+        );
       });
+  }, [token, user, preferences, lastSync]);
+
+  /** Al minimizar: si hay segundo plano, se marca así; si no, se avisa la desconexión. */
+  const reportLeavingForeground = useCallback(async () => {
+    const deviceId = mobileDeviceId.current;
+    if (!token || !deviceId) return;
+    try {
+      const config = await readBackgroundConfig();
+      if (config && config.deviceId === deviceId) {
+        await sendBackgroundHeartbeat(config.deviceToken, deviceId, config.shareLocation, null);
+        return;
+      }
+      await apiRequest(`/devices/${deviceId}/disconnect`, { method: "POST", token });
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -446,8 +279,20 @@ export default function DashboardRoute() {
     }
   }, [token]);
 
+  const disconnectMobileDevice = useCallback(async () => {
+    if (!token || !mobileDeviceId.current) return;
+    try {
+      await apiRequest(`/devices/${mobileDeviceId.current}/disconnect`, {
+        method: "POST",
+        token,
+      });
+    } catch (error) {
+      console.warn("No se pudo marcar el teléfono como desconectado:", error);
+    }
+  }, [token]);
+
   useEffect(() => {
-    if (!token || !user || !preferencesLoaded) return;
+    if (!token || !user || !preferencesSettled) return;
     let interval: ReturnType<typeof setInterval> | undefined;
     let currentAppState = AppState.currentState ?? "active";
     const syncIfActive = () => {
@@ -470,7 +315,7 @@ export default function DashboardRoute() {
           interval = undefined;
         }
         if (nextState === "background" && previousAppState === "active") {
-          void disconnectMobileDevice();
+          void reportLeavingForeground();
         }
       }
     });
@@ -478,8 +323,7 @@ export default function DashboardRoute() {
       subscription.remove();
       if (interval) clearInterval(interval);
     };
-  }, [token, user, syncDevices, preferencesLoaded, disconnectMobileDevice]);
-
+  }, [token, user, syncDevices, preferencesSettled, reportLeavingForeground]);
 
   if (loading) {
     return (
@@ -492,9 +336,10 @@ export default function DashboardRoute() {
 
   const fullName = `${user.firstName} ${user.lastName}`.trim();
   const sortedDevices = [...devices].sort(
-    (first, second) => Number(isOnline(second)) - Number(isOnline(first)),
+    (first, second) => Number(isActive(second)) - Number(isActive(first)),
   );
-  const onlineDeviceCount = devices.filter(isOnline).length;
+  const activeDeviceCount = devices.filter(isActive).length;
+  const backgroundMode = preferences?.backgroundMode ?? "off";
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -548,13 +393,15 @@ export default function DashboardRoute() {
           </Text>
         </View>
         {locationMessage ? <Text style={styles.syncNotice}>{locationMessage}</Text> : null}
+        {backgroundMessage ? <Text style={styles.syncNotice}>{backgroundMessage}</Text> : null}
+        {preferencesState.error ? <Text style={styles.syncNotice}>{preferencesState.error}</Text> : null}
 
         {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
         <View style={styles.listHeading}>
           <View>
             <Text style={styles.sectionTitle}>Tus dispositivos</Text>
             <Text style={styles.sectionSubtitle}>
-              {onlineDeviceCount} en línea · {devices.length - onlineDeviceCount} desconectados
+              {activeDeviceCount} activos · {devices.length - activeDeviceCount} desconectados
             </Text>
           </View>
           <View style={styles.listActions}>
@@ -588,9 +435,11 @@ export default function DashboardRoute() {
           </View>
         )}
         <Text style={styles.privacyNote}>
-          Al pasar a segundo plano, la app intenta avisar que el teléfono se desconectó. Si el
-          sistema la cierra antes de enviar el aviso, el backend lo marcará offline tras 90 segundos
-          sin recibir señales.
+          {backgroundMode === "off"
+            ? "Al minimizar la app, el teléfono aparece como desconectado. Puedes mantenerlo activo en segundo plano desde Ajustes."
+            : backgroundMode === "saver"
+              ? "Segundo plano en modo ahorro: el sistema envía batería y red cada 15 minutos o más."
+              : "Segundo plano con ubicación: el teléfono reporta al moverse unos 200 m y cada 15 minutos o más."}
         </Text>
       </ScrollView>
     </View>
@@ -652,6 +501,7 @@ const styles = StyleSheet.create({
   deviceData: { marginTop: 8, color: colors.secondary, fontSize: 11, lineHeight: 16 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   onlineDot: { backgroundColor: colors.green },
+  backgroundDot: { backgroundColor: colors.sky },
   offlineDot: { backgroundColor: colors.muted },
   listHeading: {
     flexDirection: "row",
@@ -725,9 +575,11 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   onlinePill: { backgroundColor: "#064e3b" },
+  backgroundPill: { backgroundColor: "#0c3a52" },
   offlinePill: { backgroundColor: colors.surfaceRaised },
   statusText: { fontSize: 10, fontWeight: "700" },
   onlineText: { color: colors.green },
+  backgroundText: { color: colors.sky },
   offlineText: { color: colors.secondary },
   metrics: {
     gap: 12,

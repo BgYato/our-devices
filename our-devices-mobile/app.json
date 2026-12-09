@@ -37,9 +37,14 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "OurDevices solicita ubicación mientras usas la app solo si activas compartir ubicación o el nombre de la red Wi-Fi."
+          "locationWhenInUsePermission": "OurDevices solicita ubicación mientras usas la app solo si activas compartir ubicación o el nombre de la red Wi-Fi.",
+          "locationAlwaysAndWhenInUsePermission": "OurDevices usa la ubicación con la app cerrada solo si eliges «Ubicación en segundo plano» en Ajustes, para mostrar dónde está este teléfono en tu cuenta.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isIosBackgroundLocationEnabled": true
         }
-      ]
+      ],
+      "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true

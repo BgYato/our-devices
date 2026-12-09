@@ -19,6 +19,8 @@ export async function apiRequest<T = void>(
   options: {
     method?: "GET" | "POST" | "PUT" | "DELETE";
     token?: string;
+    /** Credencial del dispositivo (no vence): la usan las tareas en segundo plano. */
+    deviceToken?: string;
     body?: unknown;
   } = {},
 ): Promise<T> {
@@ -44,7 +46,11 @@ export async function apiRequest<T = void>(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+        ...(options.deviceToken
+          ? { Authorization: `Device ${options.deviceToken}` }
+          : options.token
+            ? { Authorization: `Bearer ${options.token}` }
+            : {}),
       },
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
       signal: controller.signal,
