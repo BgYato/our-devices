@@ -196,7 +196,20 @@ Solo los cambios en **JavaScript/TypeScript** (`src/`) se ven al instante con `n
 Los APK `preview` y `production` no se conectan a Metro, así que **cualquier** cambio (incluso solo JS) requiere un build nuevo para verse en ellos.
 
 #### 4. Compilar en la nube con EAS (recomendado)
-EAS compila en los servidores de Expo, sin Android Studio ni Xcode. El proyecto ya incluye su ID de EAS y tres perfiles en `eas.json`:
+EAS compila en los servidores de Expo, sin Android Studio ni Xcode. El proyecto ya incluye su ID de EAS y tres perfiles en `eas.json`.
+
+**Con el script** (Windows, Linux y macOS), o con la opción **11** de `admin.ps1`:
+```bash
+cd our-devices-mobile
+npm run build:android                          # perfil preview: APK para usar la app
+npm run build:android -- development           # APK con cliente de desarrollo (Metro)
+npm run build:android -- production            # AAB para Google Play
+npm run build:android -- preview --install     # espera el APK, lo descarga a dist/ y lo instala por USB
+npm run build:android -- preview --dry-run     # solo revisa y muestra qué compilaría
+```
+Antes de compilar, el script revisa tipos y lint, inicia sesión en EAS si hace falta, muestra la URL de la API que quedará dentro de la app (la de `environments.json`, ignorando tu `.env`) y avisa de cambios sin commit, que EAS también incluye. Luego pide confirmación. Otras opciones: `--skip-checks`, `--yes` y `npm run build:ios`. `--install` necesita `adb` y un solo teléfono con la depuración USB activada; no sirve con `production` (un `.aab` no se instala directo). El **primer** build, que crea la clave de firma, hazlo sin `--install`: ese paso es interactivo.
+
+**Con los comandos de EAS directamente:**
 
 | Perfil | Genera | Para qué |
 |---|---|---|
@@ -277,9 +290,9 @@ Los dispositivos se registran automáticamente desde el cliente de escritorio o 
 | Web en desarrollo / build | `cd our-devices-frontend && npm run dev` · `npm run build` |
 | Móvil en desarrollo | `cd our-devices-mobile && npm start` |
 | Revisar el móvil | `npm run typecheck && npm run lint` |
-| Build móvil de desarrollo | `npx eas-cli@latest build -p android --profile development` |
-| APK para uso normal | `npx eas-cli@latest build -p android --profile preview` |
-| Bundle para Play Store | `npx eas-cli@latest build -p android --profile production` |
+| Build móvil de desarrollo | `npm run build:android -- development` |
+| APK para uso normal | `npm run build:android` (añade `-- preview --install` para instalarlo por USB) |
+| Bundle para Play Store | `npm run build:android -- production` |
 | Instalar un APK por USB | `adb install -r archivo.apk` |
 | Ejecutable del cliente de escritorio | `cd our-devices-client && python build.py` (con el venv activo y `requirements-build.txt`) |
 | Cliente apuntando a Docker local | `OURDEVICES_ENV=docker python main.py` |

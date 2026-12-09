@@ -117,6 +117,36 @@ function Build-DesktopClient {
     }
 }
 
+function Build-MobileApp {
+    # Compila la app movil en EAS con scripts/build.mjs (revisa, muestra la URL de la API y pide confirmar).
+    $mobilePath = Join-Path $root "our-devices-mobile"
+    Write-Host "Perfil: 1) preview (APK para usar)  2) development (APK con Metro)  3) production (AAB para Play Store)"
+    $buildProfile = switch (Read-Host "Elige 1, 2 o 3 [1]") {
+        "2" { "development" }
+        "3" { "production" }
+        default { "preview" }
+    }
+    $buildArgs = @("run", "build:android", "--", $buildProfile)
+    if ($buildProfile -ne "production") {
+        $install = Read-Host "Instalar en el telefono conectado por USB al terminar? (s/N)"
+        if ($install -match '^(s|si)$') { $buildArgs += "--install" }
+    }
+
+    Push-Location $mobilePath
+    try {
+        if (-not (Test-Path (Join-Path $mobilePath "node_modules"))) {
+            Write-Host "Instalando dependencias de la app movil..."
+            & npm install
+            if ($LASTEXITCODE -ne 0) { Write-Warning "npm install fallo."; return }
+        }
+        & npm @buildArgs
+        if ($LASTEXITCODE -ne 0) { Write-Warning "El build movil termino con codigo $LASTEXITCODE." }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
 function Show-Menu {
     Clear-Host
     Write-Host "OurDevices - panel de desarrollo y Docker"
@@ -132,6 +162,7 @@ function Show-Menu {
     Write-Host " 8. Ver logs de un servicio Docker"
     Write-Host " 9. Detener contenedores Docker (conserva los datos)"
     Write-Host "10. Empaquetar el cliente de escritorio (OurDevices.exe)"
+    Write-Host "11. Compilar la app movil con EAS (APK / AAB)"
     Write-Host " 0. Salir"
     Write-Host ""
 }
@@ -141,6 +172,10 @@ while ($true) {
     $choice = Read-Host "Selecciona una opcion"
 
     switch ($choice) {
+        "11" {
+            Build-MobileApp
+            Read-Host "Presiona Enter para volver al menu" | Out-Null
+        }
         "10" {
             Build-DesktopClient
             Read-Host "Presiona Enter para volver al menu" | Out-Null
