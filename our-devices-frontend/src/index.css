@@ -23,9 +23,13 @@ body {
   min-height: 100vh;
 }
 
-button,
-input {
-  font: inherit;
+/* En una capa: fuera de ella, esta regla le gana a las utilidades de Tailwind v4 (text-xs,
+   font-semibold...) y todos los botones heredaban el tamaño del texto del padre. */
+@layer base {
+  button,
+  input {
+    font: inherit;
+  }
 }
 
 ::selection {

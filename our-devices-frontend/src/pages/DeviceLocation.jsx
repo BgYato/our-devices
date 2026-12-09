@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import DeviceLocationMap from "../components/map/DeviceLocationMap";
+import DeviceHistory from "../components/history/DeviceHistory";
+import { formatDuration } from "../utils/history";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
 import {
@@ -15,6 +17,8 @@ import {
   isOnline,
   sortDevices,
 } from "../utils/device";
+
+const NETWORK_NAMES = { WIFI: "Wi-Fi", ETHERNET: "Ethernet", CELLULAR: "Datos móviles" };
 
 function hasInfoValue(value) {
   if (value === null || value === undefined || String(value).trim() === "") return false;
@@ -371,7 +375,20 @@ export default function DeviceLocation() {
                   />
                   <Info
                     label="Batería"
-                    value={formatPercent(batteryLevel)}
+                    value={
+                      batteryLevel == null
+                        ? null
+                        : [
+                            formatPercent(batteryLevel),
+                            telemetry?.batteryCharging
+                              ? "cargando"
+                              : telemetry?.batteryMinutesLeft != null
+                                ? `quedan ${formatDuration(telemetry.batteryMinutesLeft * 60_000)}`
+                                : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                    }
                   />
                   <Info label="Almacenamiento libre" value={formatStorage(telemetry?.freeStorageMB)} />
                   <Info label="Almacenamiento total" value={formatStorage(telemetry?.totalStorageMB)} />
@@ -380,7 +397,7 @@ export default function DeviceLocation() {
                     label="Tipo de red"
                     value={
                       telemetry?.networkType
-                        ? `${telemetry.networkType}${telemetry.wifiSsid ? ` · ${telemetry.wifiSsid}` : ""}`
+                        ? `${NETWORK_NAMES[telemetry.networkType] ?? telemetry.networkType}${telemetry.wifiSsid ? ` · ${telemetry.wifiSsid}` : ""}`
                         : null
                     }
                   />
@@ -452,6 +469,8 @@ export default function DeviceLocation() {
           )}
         </aside>
       </section>
+
+      {device ? <DeviceHistory deviceId={device.id} /> : null}
     </main>
   );
 }
