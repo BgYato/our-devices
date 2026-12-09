@@ -10,9 +10,10 @@ npm install
 npm run dev      # http://localhost:5173
 ```
 
-Las rutas de la API (`/auth`, `/users`, `/devices`, `/device-specs`, `/device-types`,
-`/device-logs`) se reenvían a `http://localhost:8080` mediante el proxy de Vite. Para usar
-otro backend: `API_PROXY_TARGET=http://host:puerto npm run dev`.
+Las rutas de la API (`/auth`, `/users`, `/devices`, `/device-specs`, `/device-types`) se
+reenvían al backend mediante el proxy de Vite: por defecto al ambiente `local` de
+`environments.json` (`http://localhost:8080`). Otro ambiente: `API_ENV=docker npm run dev`;
+otra dirección: `API_PROXY_TARGET=http://host:puerto npm run dev`.
 
 `VITE_API_URL` (ver `.env.example`) solo hace falta si la API vive en otro origen; vacío
 significa mismo origen.

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 // En desarrollo, las rutas de la API se reenvían al backend como hace nginx en producción,
 // así el frontend funciona sin configurar VITE_API_URL.
-const API_PATHS = '^/(auth|users|devices|device-specs|device-types|device-logs)(/|$)';
+const API_PATHS = '^/(auth|users|devices|device-specs|device-types)(/|$)';
 
 // Destino del proxy: el ambiente API_ENV (por defecto «local») de environments.json, en la
 // raíz del repositorio, con los ajustes de environments.local.json. API_PROXY_TARGET lo
