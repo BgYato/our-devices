@@ -151,6 +151,7 @@ class SystemInfo:
                 text=True,
                 timeout=3,
                 check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if result.returncode != 0:
                 logging.warning("Windows no pudo consultar la conexión Wi-Fi activa.")

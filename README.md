@@ -79,19 +79,15 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
    ```
 
    Copia el resultado en `JWT_KEY`. La API no arranca si falta o tiene menos de 32 bytes. Genera otra contraseña distinta para `MYSQL_PASSWORD`: es la del usuario `MYSQL_USER` con el que se conecta la API (en lugar de `root`). Si quieres administrar el catálogo de tipos de dispositivo, pon tu correo en `APP_ADMIN_EMAILS`. No compartas ni subas `.env` al repositorio: contiene secretos.
-4. Construye e inicia la aplicación:
+4. Asegúrate de que el proyecto central `cloudflare-tunnel` esté iniciado: crea la red externa
+   `cloudflare-tunnel` que comparten los proyectos publicados. Luego construye e inicia OurDevices:
 
    ```powershell
    docker compose up --build -d
    ```
 
    La web queda disponible localmente en `http://localhost:8081`. MySQL y la API solo son accesibles dentro de la red de Docker; Nginx publica y reenvía las rutas de API necesarias. Si el 8081 está ocupado, define `WEB_PORT` en `.env` (por ejemplo `WEB_PORT=8082`) y ajusta la URL de `docker` en `environments.local.json` (ver [Ambientes](#-ambientes-y-direcciones)). Para usar el cliente de escritorio contra esta instalación, elige **Docker local** en su selector de servidor.
-5. Para publicar la web, crea un túnel en Cloudflare Zero Trust y copia su token en `CLOUDFLARE_TUNNEL_TOKEN` dentro de `.env`. En la configuración del túnel, agrega un **Public Hostname** para tu dominio y configura el servicio de origen como `http://frontend:80`. Este nombre funciona porque `cloudflared` y `frontend` comparten la red de Compose.
-6. Inicia también el servicio del túnel:
-
-   ```powershell
-   docker compose --profile tunnel up --build -d
-   ```
+5. El túnel se administra por separado desde el proyecto central `cloudflare-tunnel`. Su token permanece únicamente en el `.env` de ese proyecto; OurDevices no necesita copiarlo ni iniciar otro `cloudflared`. En Cloudflare Zero Trust, configura el **Public Hostname** de OurDevices con el origen `http://ourdevices-frontend:80`. El servicio `frontend` se conecta a la red externa central con ese alias; la API y MySQL permanecen en la red privada de OurDevices.
 
    Tu dominio servirá la web y la API bajo el mismo origen, usando HTTPS administrado por Cloudflare. Pon `https://tu-dominio` en el ambiente `production` de `environments.json`: lo usan el ejecutable del cliente y los builds de la app móvil, así llaman a la API aunque estén fuera de tu red. No configures un hostname público que apunte directamente a MySQL ni publiques el puerto 8080.
 
@@ -108,7 +104,7 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
 - **Endpoints de cuenta:** el perfil se edita con `PUT /users/me`, la contraseña con `PUT /users/me/password` y la cuenta se elimina con `DELETE /users/me`. Ya no existen `GET /users` ni las rutas con `?id=`.
 - **Límite de intentos:** tras 5 contraseñas incorrectas para una cuenta (o 20 desde una misma IP) en 15 minutos, el login responde `429` hasta que pase la ventana.
 
-Para detener los contenedores, usa `docker compose down`. Los datos sobreviven en el volumen `mysql_data`; para eliminarlos permanentemente habría que borrar también ese volumen.
+Para detener los contenedores de OurDevices, usa `docker compose down`. Esto no detiene el túnel central ni elimina la red externa. Los datos sobreviven en el volumen `mysql_data`; para eliminarlos permanentemente habría que borrar también ese volumen.
 
 ### 🧰 Panel de desarrollo y Docker en Windows
 
@@ -126,7 +122,7 @@ powershell -ExecutionPolicy Bypass -File .\admin.ps1
 
 La opción **Desarrollo local** abre ventanas separadas para el backend y el frontend. El backend toma `JWT_KEY` (y `APP_ADMIN_EMAILS`, si existe) del `.env` de la raíz y no se inicia sin ella. El backend usa la conexión local que ya está en `our-devices-backend/src/main/resources/application.yml` (`localhost:3306`, base `our_devices`, usuario `root`); asegúrate de que tu MySQL de Windows esté iniciado y que las credenciales coincidan. El frontend usa `http://localhost:8080` como API y queda en `http://localhost:5173`. Este modo no usa ni modifica la base de datos del volumen Docker.
 
-Las demás opciones permiten iniciar, reconstruir, reiniciar, consultar logs o detener los contenedores. La opción de Cloudflare requiere el token en `CLOUDFLARE_TUNNEL_TOKEN` dentro del `.env` de la raíz. Detener Docker conserva `mysql_data`; no uses `docker compose down -v` salvo que quieras borrar permanentemente la base de datos de Docker.
+Las demás opciones permiten iniciar, reconstruir, reiniciar, consultar logs o detener los contenedores de OurDevices. El túnel central se administra desde su propio proyecto y no se detiene desde este panel. Detener Docker conserva `mysql_data`; no uses `docker compose down -v` salvo que quieras borrar permanentemente la base de datos de Docker.
 
 ### 💻 Cliente de escritorio
 ```bash
@@ -148,7 +144,7 @@ venv\Scripts\activate            # Linux/macOS: source venv/bin/activate
 pip install -r requirements-build.txt
 python build.py
 ```
-O, en Windows, la opción **10** de `admin.ps1`, que crea el entorno si falta, instala lo necesario y abre la carpeta del resultado.
+O, en Windows, la opción **8** de `admin.ps1`, que crea el entorno si falta, instala lo necesario y abre la carpeta del resultado.
 
 `build.py` usa PyInstaller y deja en `our-devices-client/dist/`:
 - la carpeta `OurDevices/` con `OurDevices.exe` (sin consola, con el icono de la app) y `environments.json` al lado;
@@ -198,7 +194,7 @@ Los APK `preview` y `production` no se conectan a Metro, así que **cualquier** 
 #### 4. Compilar en la nube con EAS (recomendado)
 EAS compila en los servidores de Expo, sin Android Studio ni Xcode. El proyecto ya incluye su ID de EAS y tres perfiles en `eas.json`.
 
-**Con el script** (Windows, Linux y macOS), o con la opción **11** de `admin.ps1`:
+**Con el script** (Windows, Linux y macOS), o con la opción **9** de `admin.ps1`:
 ```bash
 cd our-devices-mobile
 npm run build:android                          # perfil preview: APK para usar la app

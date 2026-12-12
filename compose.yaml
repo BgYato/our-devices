@@ -51,17 +51,17 @@ services:
     ports:
       # Cambia WEB_PORT en .env si el 8081 está ocupado (y la URL de «docker» en environments.local.json).
       - "127.0.0.1:${WEB_PORT:-8081}:80"
-
-  cloudflared:
-    image: cloudflare/cloudflared:2026.11.0
-    command: tunnel --no-autoupdate run
-    restart: unless-stopped
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    depends_on:
-      - frontend
-    profiles:
-      - tunnel
+    networks:
+      default:
+        {}
+      cloudflare-tunnel:
+        aliases:
+          - ourdevices-frontend
 
 volumes:
   mysql_data:
+
+networks:
+  cloudflare-tunnel:
+    external: true
+    name: cloudflare-tunnel
