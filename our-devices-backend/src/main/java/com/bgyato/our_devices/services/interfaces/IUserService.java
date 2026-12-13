@@ -5,6 +5,7 @@ import com.bgyato.our_devices.models.dto.user.UsersCreateDTO;
 import com.bgyato.our_devices.models.dto.user.UsersResponseDTO;
 import com.bgyato.our_devices.models.dto.user.UsersUpdateDTO;
 import com.bgyato.our_devices.models.dto.user.UsersUpdatePasswordDTO;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.util.List;
 
@@ -17,4 +18,5 @@ public interface IUserService {
     void updatePasswordUser(String id, UsersUpdatePasswordDTO usersUpdatePasswordDTO);
     void deleteUser(String authorizationHeader, PasswordDTO password);
     UsersResponseDTO getCurrentUser(String authorizationHeader);
+    UsersResponseDTO getCurrentUser(Jwt jwt);
 }

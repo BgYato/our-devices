@@ -15,11 +15,16 @@ import com.bgyato.our_devices.services.interfaces.IUserService;
 import lombok.AllArgsConstructor;
 import org.modelmapper.ModelMapper;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 
 @Service
 @AllArgsConstructor
@@ -29,6 +34,7 @@ public class UserServiceImpl implements IUserService {
     private ModelMapper modelMapper;
     private final PasswordEncoder passwordEncoder;
     private final JwtServiceImpl jwtService;
+    private final OidcUserInfoClient oidcUserInfoClient;
 
     @Override
     public UsersResponseDTO saveUser(UsersCreateDTO userCreateDTO) {
@@ -130,6 +136,96 @@ public class UserServiceImpl implements IUserService {
         UserEntity user = userRepository.findByEmailAndIsDeletedFalse(email)
                 .orElseThrow(() -> new EntityNotFoundException("No se encontró al usuario con dicho correo."));
         return modelMapper.map(user, UsersResponseDTO.class);
+    }
+
+    @Override
+    @Transactional
+    public UsersResponseDTO getCurrentUser(Jwt jwt) {
+        String subject = jwt.getSubject();
+        if (subject == null || subject.isBlank()) {
+            throw new AccessDeniedException("El token no contiene un subject válido.");
+        }
+
+        Map<String, Object> profile = oidcUserInfoClient.getProfile(jwt);
+        if (!subject.equals(profile.get("sub"))) {
+            throw new AccessDeniedException("El perfil OIDC no coincide con el subject autenticado.");
+        }
+
+        String emailClaim = profile.get("email") instanceof String value ? value : null;
+        String verifiedEmail = emailClaim != null && !emailClaim.isBlank()
+                && Boolean.TRUE.equals(profile.get("email_verified"))
+                ? emailClaim.trim().toLowerCase(Locale.ROOT) : null;
+
+        Optional<UserEntity> linkedUser = userRepository.findByOidcSubject(subject);
+        if (linkedUser.isPresent()) {
+            UserEntity user = linkedUser.get();
+            if (user.isDeleted()) throw new AccessDeniedException("La cuenta está desactivada.");
+            user = syncOidcProfile(user, profile, verifiedEmail);
+            return modelMapper.map(user, UsersResponseDTO.class);
+        }
+
+        UserEntity user = verifiedEmail == null ? null : userRepository.findByEmail(verifiedEmail).orElse(null);
+        if (user != null && (user.isDeleted() || user.getOidcSubject() != null)) {
+            throw new AccessDeniedException("La cuenta local no se puede vincular a esta identidad.");
+        }
+
+        if (user == null) {
+            String preferredUsername = profile.get("preferred_username") instanceof String value ? value : null;
+            String usernameBase = preferredUsername == null || preferredUsername.isBlank()
+                    ? (verifiedEmail == null ? "user-" + subject : verifiedEmail.substring(0, verifiedEmail.indexOf('@')))
+                    : preferredUsername;
+            String username = usernameBase;
+            if (userRepository.existsByUsername(username)) {
+                username = usernameBase + "-" + UUID.randomUUID().toString().substring(0, 8);
+            }
+            String fullName = profile.get("name") instanceof String value ? value : null;
+            String firstName = fullName == null || fullName.isBlank() ? username : fullName.trim().split("\\s+", 2)[0];
+            String lastName = fullName == null || fullName.isBlank() || !fullName.trim().contains(" ")
+                    ? "" : fullName.trim().substring(fullName.trim().indexOf(' ') + 1);
+            user = UserEntity.builder()
+                    .username(username)
+                    .firstName(firstName)
+                    .lastName(lastName)
+                    .email(verifiedEmail)
+                    .password(passwordEncoder.encode(UUID.randomUUID().toString() + UUID.randomUUID()))
+                    .build();
+        }
+
+        user.setOidcSubject(subject);
+        user = syncOidcProfile(user, profile, verifiedEmail);
+        return modelMapper.map(userRepository.save(user), UsersResponseDTO.class);
+    }
+
+    private UserEntity syncOidcProfile(UserEntity user, Map<String, Object> profile, String verifiedEmail) {
+        boolean changed = false;
+        String preferredUsername = profile.get("preferred_username") instanceof String value ? value.trim() : null;
+        if (preferredUsername != null && !preferredUsername.isBlank()
+                && !preferredUsername.equals(user.getUsername())
+                && !userRepository.existsByUsername(preferredUsername)) {
+            user.setUsername(preferredUsername);
+            changed = true;
+        }
+
+        String fullName = profile.get("name") instanceof String value ? value.trim() : null;
+        if (fullName != null && !fullName.isBlank()) {
+            String[] nameParts = fullName.split("\\s+", 2);
+            String firstName = nameParts[0];
+            String lastName = nameParts.length > 1 ? nameParts[1] : "";
+            if (!firstName.equals(user.getFirstName()) || !lastName.equals(user.getLastName())) {
+                user.setFirstName(firstName);
+                user.setLastName(lastName);
+                changed = true;
+            }
+        }
+
+        if (verifiedEmail != null && !verifiedEmail.equals(user.getEmail())) {
+            UserEntity emailOwner = userRepository.findByEmail(verifiedEmail).orElse(null);
+            if (emailOwner == null || user.getId().equals(emailOwner.getId())) {
+                user.setEmail(verifiedEmail);
+                changed = true;
+            }
+        }
+        return changed ? userRepository.save(user) : user;
     }
 
 

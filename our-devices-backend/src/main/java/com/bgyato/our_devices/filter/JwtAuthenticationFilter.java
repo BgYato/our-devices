@@ -20,21 +20,34 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import org.springframework.beans.factory.annotation.Value;
 import java.util.Date;
 
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    public static final String LEGACY_AUTHENTICATED_ATTRIBUTE = "ourDevicesLegacyJwtAuthenticated";
+
     private final JwtServiceImpl jwtServiceImpl;
     private final UserDetailsService userDetailsService;
     private final ObjectMapper objectMapper;
+    @Value("${auth.oidc.issuer}")
+    private String oidcIssuer;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         final String token = getTokenFromRequest(request);
         final String username;
 
         if (token == null) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        if (isOidcToken(token)) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -55,6 +68,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.getWriter().write(errorResponse);
             return;
+        } catch (RuntimeException e) {
+            filterChain.doFilter(request, response);
+            return;
         }
 
 
@@ -67,12 +83,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
                 SecurityContextHolder.getContext().setAuthentication(authToken);
+                request.setAttribute(LEGACY_AUTHENTICATED_ATTRIBUTE, Boolean.TRUE);
             } else {
                 throw new JwtTokenErrorException("The token has errors.");
             }
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private boolean isOidcToken(String token) {
+        try {
+            String[] parts = token.split("\\.");
+            if (parts.length != 3) return false;
+            String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+            return oidcIssuer.replaceAll("/+$", "").equals(objectMapper.readTree(payload).path("iss").asText());
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private String getTokenFromRequest(HttpServletRequest request) {

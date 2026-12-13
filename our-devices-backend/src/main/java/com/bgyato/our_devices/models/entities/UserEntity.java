@@ -25,11 +25,14 @@ public class UserEntity {
 
     private String lastName;
 
-    @Column(nullable = false, unique = true)
+    @Column(unique = true)
     private String email;
 
     @Column(nullable = false)
     private String password;
+
+    @Column(name = "oidc_subject", unique = true)
+    private String oidcSubject;
 
     @Column(name = "is_deleted",columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean isDeleted = false;

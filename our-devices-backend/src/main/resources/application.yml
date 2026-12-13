@@ -18,6 +18,13 @@ spring:
         dialect: org.hibernate.dialect.MySQL8Dialect
     open-in-view: false
 
+auth:
+  oidc:
+    issuer: ${OIDC_ISSUER:https://auth.bgyato.com}
+    audience: ${OIDC_AUDIENCE:our-devices-521d4b}
+    jwks-uri: ${OIDC_JWKS_URI:http://auth-bgyato:3002/oauth/jwks}
+    userinfo-uri: ${OIDC_USERINFO_URI:http://auth-bgyato:3002/oauth/userinfo}
+
 logging:
   level:
     org.springframework: INFO

@@ -11,6 +11,8 @@ import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -50,7 +52,12 @@ public class UserController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<UsersResponseDTO> getCurrentUser(@RequestHeader(SecurityConstants.JWT_HEADER) String authorizationHeader) {
+    public ResponseEntity<UsersResponseDTO> getCurrentUser(
+            Authentication authentication,
+            @RequestHeader(value = SecurityConstants.JWT_HEADER, required = false) String authorizationHeader) {
+        if (authentication.getPrincipal() instanceof Jwt jwt) {
+            return ResponseEntity.status(HttpStatus.OK).body(userService.getCurrentUser(jwt));
+        }
         return ResponseEntity.status(HttpStatus.OK).body(userService.getCurrentUser(authorizationHeader));
     }
 }

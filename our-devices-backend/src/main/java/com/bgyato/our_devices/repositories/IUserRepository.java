@@ -18,10 +18,16 @@ public interface IUserRepository extends JpaRepository<UserEntity, String> {
     // Buscar por id
     Optional<UserEntity> findByIdAndIsDeletedFalse(String id);
 
+    Optional<UserEntity> findByOidcSubject(String oidcSubject);
+
+    Optional<UserEntity> findByEmail(String email);
+
     // Verificar existencia por email
     boolean existsByEmailOrUsernameAndIsDeletedFalse(String email, String username);
 
     boolean existsByEmailAndIsDeletedFalse(String email);
 
     boolean existsByUsernameAndIsDeletedFalse(String username);
+
+    boolean existsByUsername(String username);
 }
