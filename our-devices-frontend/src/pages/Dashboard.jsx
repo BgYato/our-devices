@@ -90,10 +90,15 @@ function Dashboard() {
     };
   }, [refreshDeviceList]);
 
-  const handleLogout = () => {
-    logout();
-    navigate("/login", { replace: true });
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch {
+      navigate("/login", { replace: true });
+    }
   };
+
+  const handleViewProfile = () => navigate("/profile");
 
   const handleDeviceSaved = (savedDevice) => {
     setDevices((current) =>
@@ -118,7 +123,11 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen bg-[#080e1a] text-slate-100">
-      <Navbar user={user} onLogout={handleLogout} />
+      <Navbar
+        user={user}
+        onLogout={handleLogout}
+        onViewProfile={handleViewProfile}
+      />
 
       <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <section className="mb-7 flex flex-col justify-between gap-5 rounded-3xl border border-slate-800/90 bg-gradient-to-br from-slate-900 to-slate-900/70 p-6 shadow-xl shadow-black/20 sm:flex-row sm:items-end sm:p-8">

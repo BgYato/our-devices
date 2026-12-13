@@ -1,7 +1,7 @@
 import { useState } from "react";
 import UserMenu from "./UserMenu";
 
-function Navbar({ user, onLogout }) {
+function Navbar({ user, onLogout, onViewProfile }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const initials = (user?.firstName || user?.username || "U")
     .slice(0, 1)
@@ -42,7 +42,15 @@ function Navbar({ user, onLogout }) {
           </span>
         </button>
 
-        {menuOpen && <UserMenu onLogout={onLogout} />}
+        {menuOpen && (
+          <UserMenu
+            onLogout={onLogout}
+            onViewProfile={() => {
+              setMenuOpen(false);
+              onViewProfile();
+            }}
+          />
+        )}
       </div>
     </nav>
   );

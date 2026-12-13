@@ -162,9 +162,9 @@ Los dispositivos se registran automáticamente desde el cliente de escritorio o 
 1. Inicia primero el **backend** (API).
 2. Abre el **frontend** en el navegador (`http://localhost:5173`).
 3. Corre el **cliente de escritorio** en paralelo (`python main.py`).
-4. Autentícate en cualquiera de los clientes y comienza a gestionar dispositivos 🚀.
+4. Inicia sesión con Cuenta bgyato y comienza a gestionar dispositivos 🚀.
 
-Puedes crear una cuenta desde `http://localhost:5173/register`. El alta valida los campos, normaliza correo/usuario y permite iniciar sesión inmediatamente; todavía no requiere verificación por correo. El cliente de escritorio también inicia sesión con una cuenta creada desde la web.
+La web y el cliente de escritorio usan Cuenta bgyato. El cliente nativo abre el navegador y recibe el callback local con PKCE.
 
 ---
 
@@ -172,7 +172,10 @@ Puedes crear una cuenta desde `http://localhost:5173/register`. El alta valida l
 Cada módulo tiene su propio archivo de configuración:
 - **Backend:** variables de entorno (`.yml`).
 - **Cliente:** `config.json` con URL base y endpoints.
-- **Frontend:** `.env` con `VITE_API_URL`.
+- **Frontend:** `.env` con `VITE_API_URL`, `VITE_OIDC_ISSUER` y `VITE_OIDC_CLIENT_ID`.
+- **Auth:** `OIDC_ISSUER`, `OIDC_AUDIENCE` y `OIDC_JWKS_URI`.
+
+En Auth registra Our Devices como cliente público con Authorization Code + PKCE (S256). Añade como URI de retorno `https://ourdevices.bgyato.com/oidc/callback`, `http://localhost:5173/oidc/callback` y `http://127.0.0.1:8765/oidc/callback`; como URI de salida `https://ourdevices.bgyato.com/login` y `http://localhost:5173/login`. Configura el mismo `client_id` en `our-devices-client/config.json`.
 
 ---
 

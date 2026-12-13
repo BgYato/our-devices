@@ -1,28 +1,21 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { login } from "./service/authService";
-import LoadingButton from "./components/ui/LoadingButton";
-import { useToast } from "./context/ToastContext";
+import { oidcConfigured, userManager } from "./config/oidc";
 
 function App() {
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
-  const { addToast } = useToast();
+  const [error, setError] = useState("");
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleLogin = async () => {
     setLoading(true);
+    setError("");
 
     try {
-      await login(identifier, password);
-      addToast("Inicio de sesión exitoso.", "success");
-      navigate("/dashboard");
-    } catch (err) {
-      addToast(err.description || "Error de autenticación.", "error");
-    } finally {
+      await userManager.signinRedirect();
+    } catch {
+      setError("No se pudo iniciar el acceso con Cuenta bgyato.");
       setLoading(false);
+    } finally {
+      if (!oidcConfigured) setLoading(false);
     }
   };
 
@@ -33,44 +26,22 @@ function App() {
           Our Devices
         </h1>
 
-        <form className="space-y-6" onSubmit={handleSubmit}>
-          <div>
-            <label className="block text-sm font-medium text-gray-300">
-              Correo electrónico o nombre de usuario
-            </label>
-            <input
-              type="text"
-              autoComplete="off"
-              placeholder="usuario@dominio.com"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              className="mt-1 w-full px-4 py-2 bg-gray-900 text-gray-100 border border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-300">
-              Contraseña
-            </label>
-            <input
-              type="password"
-              placeholder="********"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full px-4 py-2 bg-gray-900 text-gray-100 border border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
-          </div>
-
-          <LoadingButton type="submit" isLoading={loading}>
-            Iniciar sesión
-          </LoadingButton>
-        </form>
-        <p className="mt-6 text-center text-sm text-gray-300">
-          ¿No tienes una cuenta?{" "}
-          <Link className="font-semibold text-blue-300 hover:text-blue-200" to="/register">
-            Regístrate
-          </Link>
-        </p>
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={handleLogin}
+            disabled={!oidcConfigured || loading}
+            className="w-full px-4 py-3 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-400 disabled:opacity-50 disabled:cursor-not-allowed transition"
+          >
+            {loading ? "Conectando…" : "Continuar con Cuenta bgyato"}
+          </button>
+          {!oidcConfigured && (
+            <p className="text-sm text-amber-300 text-center">
+              Falta configurar el emisor OIDC y el identificador de esta aplicación.
+            </p>
+          )}
+          {error && <p role="alert" className="text-sm text-red-300 text-center">{error}</p>}
+        </div>
       </div>
     </div>
   );

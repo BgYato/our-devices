@@ -1,6 +1,5 @@
-import { jwtDecode } from "jwt-decode";
-import { navigateTo } from "../utils/navigate";
 import axios from "axios";
+import { userManager } from "./oidc";
 
 const axiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_URL,
@@ -8,25 +7,6 @@ const axiosInstance = axios.create({
     "Content-Type": "application/json",
   },
 });
-
-const getToken = () => localStorage.getItem("token");
-const getUserInfo = () => {
-  try {
-    return JSON.parse(localStorage.getItem("userInfo"));
-  } catch {
-    return null;
-  }
-};
-
-const isTokenExpired = (token) => {
-  try {
-    const decoded = jwtDecode(token);
-    const currentTime = Date.now() / 1000;
-    return decoded.exp ? decoded.exp < currentTime : false;
-  } catch {
-    return true;
-  }
-};
 
 const publicRoutes = [
   { method: "ANY", path: /^\/auth\/.*/ },
@@ -52,30 +32,32 @@ const isPublicRoute = (config) => {
 let isRedirecting = false;
 
 axiosInstance.interceptors.request.use(
-  (config) => {
-    const token = getToken();
-    const userInfo = getUserInfo();
+  async (config) => {
+    if (isPublicRoute(config)) return config;
 
-    if (!userInfo && !isPublicRoute(config) && !isRedirecting) {
-      isRedirecting = true;
-      navigateTo("/login");
-    }
-
-    if (token) {
-      if (isTokenExpired(token)) {
-        localStorage.removeItem("token");
-        if (!isPublicRoute(config) && !isRedirecting) {
-          isRedirecting = true;
-          navigateTo("/login", { state: { sessionExpired: true } });
-        }
-      } else if (!isPublicRoute(config)) {
-        config.headers.Authorization = `Bearer ${token}`;
+    const user = await userManager.getUser();
+    if (!user || user.expired || !user.access_token) {
+      if (!isRedirecting) {
+        isRedirecting = true;
+        if (user?.expired) await userManager.removeUser();
+        window.location.assign("/login");
       }
+      return config;
     }
 
+    config.headers.Authorization = `Bearer ${user.access_token}`;
     return config;
   },
   (error) => Promise.reject(error)
 );
+
+axiosInstance.interceptors.response.use(undefined, async (error) => {
+  if (error.response?.status === 401 && !isRedirecting) {
+    isRedirecting = true;
+    await userManager.removeUser();
+    window.location.assign("/login");
+  }
+  return Promise.reject(error);
+});
 
 export default axiosInstance;
