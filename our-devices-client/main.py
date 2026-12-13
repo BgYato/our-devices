@@ -10,7 +10,7 @@ from utils.device_id_manager import DeviceIdManager
 from utils.system_info import SystemInfo
 from ui.login_window import LoginWindow
 from ui.dashboard_window import DashboardWindow
-from pathlib import Path
+from utils.resources import config_path
 import logging
 
 logging.basicConfig(
@@ -20,10 +20,7 @@ logging.basicConfig(
 )
 
 
-CLIENT_DIR = Path(__file__).resolve().parent
-
-# Cargar config
-CONFIG = json.loads((CLIENT_DIR / "config.json").read_text(encoding="utf-8"))
+CONFIG = json.loads(config_path().read_text(encoding="utf-8"))
 BASE_URL = CONFIG["api_url"]
 ENDPOINTS = CONFIG["endpoints"]
 
@@ -35,7 +32,7 @@ def main() -> None:
     app.setQuitOnLastWindowClosed(False)
 
     api = ApiClient(BASE_URL)
-    auth = AuthService(api, ENDPOINTS)
+    auth = AuthService(api, ENDPOINTS, CONFIG["oidc"])
     devices = DevicesService(api, ENDPOINTS)
     specs_service = DeviceSpecsService(api, ENDPOINTS)
 

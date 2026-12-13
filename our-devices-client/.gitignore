@@ -7,6 +7,11 @@ __pycache__/
 *.pyc
 *.pyo
 
+# PyInstaller
+build/
+dist/
+/*.spec
+
 # otross
 .DS_Store
 .idea/

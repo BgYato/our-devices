@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 from services.device_specs_service import DeviceSpecsService
 from services.location import LocationService, LocationUnavailableError
 from services.update_service import UpdateService
+from utils.resources import bundled_path
 
 
 class DeviceRefreshWorker(QThread):
@@ -117,8 +118,9 @@ class DashboardWindow(QWidget):
         self.setMinimumSize(820, 600)
         self.resize(1180, 760)
 
-        style_path = Path(__file__).resolve().parents[1] / "assets" / "styles" / "dashboard.qss"
-        self.setStyleSheet(style_path.read_text(encoding="utf-8"))
+        self.setStyleSheet(
+            bundled_path("assets/styles/dashboard.qss").read_text(encoding="utf-8")
+        )
 
         self._build_tray()
         self._build_ui()
