@@ -9,7 +9,6 @@ import org.springframework.lang.NonNull;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.DisabledException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -47,7 +46,7 @@ public class OidcUserAuthenticationConverter implements Converter<Jwt, AbstractA
                 throw new DisabledException("La cuenta está desactivada.");
             }
             UserDetails details = userDetailsService.loadUserByUsername(user.getEmail());
-            return UsernamePasswordAuthenticationToken.authenticated(details, jwt, details.getAuthorities());
+            return new OidcUserAuthentication(details, jwt);
         } catch (AccessDeniedException | UsernameNotFoundException exception) {
             // Dentro del filtro de bearer solo las AuthenticationException se traducen a 401.
             throw new DisabledException(exception.getMessage(), exception);

@@ -61,6 +61,19 @@ class OidcUserAuthenticationConverterTest {
         verifyNoInteractions(userService);
     }
 
+    /** ProviderManager llama a eraseCredentials() tras autenticar: el token debe seguir ahí para /users/me. */
+    @Test
+    void tokenSurvivesCredentialErasure() {
+        when(repository.findByOidcSubject("sub-1")).thenReturn(Optional.of(jane));
+        when(userDetailsService.loadUserByUsername("jane@example.com")).thenReturn(janeDetails);
+
+        AbstractAuthenticationToken auth = converter.convert(jwt);
+        auth.eraseCredentials();
+
+        assertSame(jwt, auth.getCredentials());
+        assertEquals("jane@example.com", auth.getName());
+    }
+
     @Test
     void unknownSubjectIsProvisionedOnFirstRequest() {
         when(repository.findByOidcSubject("sub-1")).thenReturn(Optional.empty(), Optional.of(jane));
