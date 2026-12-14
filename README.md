@@ -333,6 +333,24 @@ Quién lo usa y cómo elige el ambiente:
 ```
 Al empaquetar el cliente, `build.py` copia `environments.json` junto al ejecutable; se puede editar allí sin recompilar.
 
+### 📈 Monitoreo desde el panel de servicios
+El panel de servicios (`panel-servicios`) comparte con la web la red `cloudflare-tunnel`, así que consulta OurDevices por la red interna de Docker (`http://ourdevices-frontend`), sin pasar por Cloudflare:
+
+| Endpoint | Acceso | Para qué |
+|---|---|---|
+| `GET /actuator/health` | público, sin detalles | `{"status":"UP"}` si la API y MySQL responden; 503 si no. |
+| `GET /internal/stats` | red interna + `APP_STATS_TOKEN` | Conteos agregados: usuarios, dispositivos (total, en línea, segundo plano, reportaron en 1 h / 24 h, batería baja, por tipo) y hora del último reporte. Sin nombres, correos ni ubicaciones. |
+| `GET /internal/reports-health` | red interna + `APP_STATS_TOKEN` | 200 mientras algún dispositivo reporte; **503** si nadie reporta hace más de `APP_STATS_MAX_SILENCE_MINUTES` (180 por defecto). Sin dispositivos responde 200 (`NO_DEVICES`). |
+
+La credencial va en la cabecera `X-Stats-Token` o en `?token=`. Sin `APP_STATS_TOKEN`, o con una incorrecta, `/internal/*` responde 404. nginx además devuelve 404 a cualquier petición a `/internal/` que llegue por Cloudflare (trae `CF-Connecting-IP`) y no registra esas peticiones en el log de acceso.
+
+Configuración en el panel:
+1. Genera la credencial (`openssl rand -hex 32`). Ponla en `APP_STATS_TOKEN` (en el `.env` de OurDevices) y en `OURDEVICES_STATS_TOKEN` (en el del panel), y reinicia ambos.
+2. En el `.env` del panel: `OURDEVICES_STATS_URL=http://ourdevices-frontend/internal/stats`. Esto activa la tarjeta «OurDevices» del resumen.
+3. Crea dos servicios HTTP en el panel:
+   - **OurDevices API:** `http://ourdevices-frontend/actuator/health`, palabra clave `UP`.
+   - **OurDevices reportes:** `http://ourdevices-frontend/internal/reports-health?token=<credencial>`. Avisa cuando los dispositivos dejan de reportar, aunque la web siga arriba.
+
 ### Otros archivos
 - **Backend:** variables de entorno (`application.yml`).
 - **Cliente:** `config.json` solo con los endpoints de la API.

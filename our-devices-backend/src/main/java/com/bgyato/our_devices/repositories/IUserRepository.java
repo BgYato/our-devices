@@ -24,4 +24,6 @@ public interface IUserRepository extends JpaRepository<UserEntity, String> {
     boolean existsByEmailAndIsDeletedFalse(String email);
 
     boolean existsByUsernameAndIsDeletedFalse(String username);
+
+    long countByIsDeletedFalse();
 }

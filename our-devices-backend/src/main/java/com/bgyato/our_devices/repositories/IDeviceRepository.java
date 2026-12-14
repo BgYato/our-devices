@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,5 +28,23 @@ public interface IDeviceRepository extends JpaRepository<DeviceEntity, String> {
 
     @Query("select d from DeviceEntity d join fetch d.user where d.agentTokenHash = :hash and d.isDeleted = false")
     Optional<DeviceEntity> findActiveByAgentTokenHash(@Param("hash") String hash);
+
+    // ---- Estadísticas agregadas para el panel de servicios (sin datos personales) ----
+
+    long countByIsDeletedFalse();
+
+    @Query("select count(d) from DeviceEntity d where d.isDeleted = false and d.lastSeen >= :since")
+    long countReportedSince(@Param("since") Date since);
+
+    @Query("select max(d.lastSeen) from DeviceEntity d where d.isDeleted = false")
+    Optional<Date> findLatestLastSeen();
+
+    /** [isOnline, isBackground, lastSeen] de los equipos que reportaron desde {@code since}. */
+    @Query("select d.isOnline, d.isBackground, d.lastSeen from DeviceEntity d where d.isDeleted = false and d.lastSeen >= :since")
+    List<Object[]> findPresenceSince(@Param("since") Date since);
+
+    /** [nombre del tipo o null, cantidad] */
+    @Query("select t.name, count(d) from DeviceEntity d left join d.deviceType t where d.isDeleted = false group by t.name")
+    List<Object[]> countByType();
 
 }

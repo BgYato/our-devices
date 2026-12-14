@@ -55,6 +55,10 @@ public class OPSecurityConfig {
                 .authorizeHttpRequests(request -> request
                         .requestMatchers(HttpMethod.POST, "/users").permitAll()
                         .requestMatchers("/auth/**").permitAll()
+                        // Salud sin detalles (show-details: never) para el panel de servicios.
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        // Los protege su propia credencial (APP_STATS_TOKEN), que valida el controlador.
+                        .requestMatchers(HttpMethod.GET, "/internal/stats", "/internal/reports-health").permitAll()
                         // El catálogo de tipos es global: cualquiera lo lee, solo ADMIN lo modifica.
                         .requestMatchers(HttpMethod.GET, "/device-types", "/device-types/**").authenticated()
                         .requestMatchers("/device-types", "/device-types/**").hasRole("ADMIN")

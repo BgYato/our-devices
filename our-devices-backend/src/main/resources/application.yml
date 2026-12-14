@@ -27,3 +27,19 @@ app:
   jwt:
     # Obligatoria: clave aleatoria Base64 de al menos 32 bytes.
     key: ${JWT_KEY:}
+  stats:
+    # Credencial del panel de servicios para /internal/stats y /internal/reports-health.
+    # Vacía = esos endpoints responden 404 (deshabilitados).
+    token: ${APP_STATS_TOKEN:}
+    # Minutos sin ningún reporte de dispositivos antes de que /internal/reports-health dé 503.
+    max-silence-minutes: ${APP_STATS_MAX_SILENCE_MINUTES:180}
+
+# Solo /actuator/health, sin detalles: el panel lo consulta para saber si la API y MySQL responden.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
