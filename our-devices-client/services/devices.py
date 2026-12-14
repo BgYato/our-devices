@@ -13,8 +13,17 @@ class DevicesService:
         self.api = api
         self.endpoints = endpoints
 
+    # Rutas nuevas con valor por defecto: un config.json anterior no las trae.
+    _DEFAULT_ENDPOINTS = {
+        "remote_agent": "/remote-access/agent",
+        "device_remote": "/devices/{deviceId}/remote",
+    }
+
+    def _endpoint(self, key: str) -> str:
+        return self.endpoints.get(key) or self._DEFAULT_ENDPOINTS[key]
+
     def _path(self, key: str, device_id: str) -> str:
-        return self.endpoints[key].replace("{deviceId}", device_id)
+        return self._endpoint(key).replace("{deviceId}", device_id)
 
     def list_mine(self) -> list[dict[str, Any]]:
         devices = self.api.get(self.endpoints["devices_me"])
@@ -46,3 +55,15 @@ class DevicesService:
 
     def revoke_agent_token(self, device_id: str) -> None:
         self.api.delete(self._path("agent_token", device_id))
+
+    def remote_agent(self) -> dict[str, Any]:
+        """Dirección de descarga del agente de MeshCentral para el grupo de la cuenta."""
+        response = self.api.get(self._endpoint("remote_agent"))
+        if not isinstance(response, dict) or not response.get("downloadUrl"):
+            raise ValueError("La API no devolvió la dirección del agente de acceso remoto.")
+        return response
+
+    def remote_session(self, device_id: str) -> dict[str, Any]:
+        """Dirección de MeshCentral para abrir la sesión remota de un equipo."""
+        response = self.api.get(self._path("device_remote", device_id))
+        return response if isinstance(response, dict) else {}

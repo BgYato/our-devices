@@ -34,8 +34,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from services import rustdesk
-from services.api import friendly_error, is_unauthorized
+from services import meshagent
+from services.api import ApiError, friendly_error, is_unauthorized
 from services.location import LocationService, LocationUnavailableError
 from ui.branding import brand_pixmap
 from ui.style import load_stylesheet
@@ -155,11 +155,11 @@ class DeviceRow(QWidget):
         text.addWidget(_label(f"{type_label} · {status}", "rowCaption"))
         layout.addLayout(text, 1)
 
-        if rustdesk.normalize_id(device.get("rustdeskId")):
+        if device.get("remoteAccessEnabled"):
             connect_button = QPushButton("Conectar")
             connect_button.setObjectName("ghostButton")
             connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
-            connect_button.setToolTip("Abrir este equipo con RustDesk")
+            connect_button.setToolTip("Abrir el escritorio remoto de este equipo en el navegador")
             connect_button.clicked.connect(lambda: on_connect(device))
             layout.addWidget(connect_button)
 
@@ -212,7 +212,7 @@ class DashboardWindow(QWidget):
         self._list_updated_at: datetime | None = None
         self._refreshing = False
         self._disposed = False
-        self._installing_rustdesk = False
+        self._installing_agent = False
 
         self.setWindowTitle("OurDevices")
         self.setMinimumSize(900, 640)
@@ -542,10 +542,10 @@ class DashboardWindow(QWidget):
             self.location_status.setText("Disponible solo en Windows.")
             self.wifi_status.setText("Disponible solo en Windows.")
         self.remote_checkbox, self.remote_status = self._option(
-            privacy_layout, "Permitir el acceso remoto con RustDesk",
+            privacy_layout, "Permitir el acceso remoto",
             self.preferences.remote_access, True, self.set_remote_access,
         )
-        self.remote_status.setTextFormat(Qt.TextFormat.RichText)  # enlace de descarga; el ID ya va validado
+        self.remote_status.setTextFormat(Qt.TextFormat.RichText)  # enlace al servidor de acceso remoto
         self.remote_status.setOpenExternalLinks(True)
         self._refresh_remote_status()
         layout.addWidget(privacy)
@@ -895,15 +895,9 @@ class DashboardWindow(QWidget):
         self._render_this_device()
 
     def set_remote_access(self, enabled: bool):
-        if enabled and not rustdesk.is_installed():
+        if enabled and not meshagent.is_installed(force=True):
             self._set_remote_checkbox(False)  # se marca cuando termine la instalación
-            if not rustdesk.can_install():
-                self.remote_status.setText(
-                    f'Instala RustDesk desde <a href="{rustdesk.DOWNLOAD_URL}">su página oficial</a> '
-                    "y vuelve a activar esta opción."
-                )
-                return
-            self._install_rustdesk(on_installed=lambda _id: self._enable_remote_access())
+            self._install_agent()
             return
         self.preferences.remote_access = enabled
         self._refresh_remote_status(force=True)
@@ -920,88 +914,128 @@ class DashboardWindow(QWidget):
         self.remote_checkbox.setChecked(checked)
         self.remote_checkbox.blockSignals(False)
 
-    def _install_rustdesk(self, on_installed) -> None:
-        """Pide confirmación e instala RustDesk en segundo plano (un aviso de administrador)."""
-        if self._installing_rustdesk:
+    @staticmethod
+    def _api_message(error: BaseException) -> str:
+        """Como friendly_error, pero conserva la explicación del servidor también en los 5xx."""
+        if isinstance(error, ApiError) and error.description:
+            return error.description
+        return friendly_error(error)
+
+    def _install_agent(self) -> None:
+        """Pide la dirección del agente al servidor, confirma e instala (un aviso de administrador)."""
+        if self._installing_agent:
             return
-        answer = QMessageBox.question(
-            self,
-            "Instalar RustDesk",
-            "El acceso remoto usa RustDesk, un programa libre de escritorio remoto.\n\n"
-            f"OurDevices descargará RustDesk {rustdesk.INSTALLER_VERSION} (unos "
-            f"{rustdesk.INSTALLER_SIZE_MB} MB) desde su publicación oficial, comprobará que no "
-            "fue alterado y lo instalará. Windows te pedirá permiso de administrador.\n\n¿Continuar?",
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        self._installing_rustdesk = True
+        self._installing_agent = True
         self.remote_checkbox.setEnabled(False)
-        self.remote_status.setText("Descargando e instalando RustDesk… puede tardar un minuto.")
+        self.remote_status.setText("Consultando el servidor de acceso remoto…")
 
         def finished():
-            self._installing_rustdesk = False
+            self._installing_agent = False
             self.remote_checkbox.setEnabled(True)
 
-        def on_success(rustdesk_id):
-            finished()
-            self._refresh_remote_status()
-            on_installed(rustdesk_id)
+        def on_agent_info(info: dict):
+            server_url = str(info.get("serverUrl") or "").rstrip("/")
+            server_name = server_url.removeprefix("https://") or "tu servidor"
+            if not meshagent.can_install():
+                finished()
+                link = (f'<a href="{server_url}">{server_name}</a>'
+                        if server_url.startswith("https://") else server_name)
+                self.remote_status.setText(
+                    f"En este sistema el agente se instala a mano: entra a {link}, agrega este "
+                    "equipo a tu grupo y vuelve a activar esta opción."
+                )
+                return
+            answer = QMessageBox.question(
+                self,
+                "Activar el acceso remoto",
+                "El acceso remoto usa el agente de MeshCentral de tu propio servidor "
+                f"({server_name}). Con él podrás abrir el escritorio de este equipo desde el "
+                "navegador, entrando con tu Cuenta bgyato.\n\n"
+                "OurDevices descargará el agente e instalará su servicio. Windows te pedirá permiso "
+                "de administrador una vez.\n\n¿Continuar?",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                finished()
+                self._refresh_remote_status()
+                return
+            self.remote_status.setText("Descargando e instalando el agente… puede tardar un minuto.")
+            run_in_background(lambda: meshagent.install(info["downloadUrl"]),
+                              on_success=on_installed, on_error=on_install_error)
 
-        def on_error(error):
+        def on_installed(result):
             finished()
-            logger.warning("No se pudo instalar RustDesk: %s", error)
-            message = str(error) if isinstance(error, rustdesk.RustDeskError) else "No se pudo instalar RustDesk."
-            self.remote_status.setText(message)
+            if result is None:
+                self.remote_status.setText(
+                    "Se canceló el permiso de administrador; el agente no se instaló."
+                )
+                return
+            self._enable_remote_access()
 
-        run_in_background(rustdesk.install, on_success=on_success, on_error=on_error)
+        def on_install_error(error):
+            finished()
+            logger.warning("No se pudo instalar el agente de acceso remoto: %s", error)
+            self.remote_status.setText(
+                str(error) if isinstance(error, meshagent.MeshAgentError)
+                else "No se pudo instalar el agente de acceso remoto."
+            )
+
+        def on_info_error(error):
+            finished()
+            if is_unauthorized(error):
+                self.on_session_expired()
+                return
+            logger.warning("No se pudo consultar el acceso remoto: %s", error)
+            self.remote_status.setText(self._api_message(error))
+
+        run_in_background(self.devices_service.remote_agent,
+                          on_success=on_agent_info, on_error=on_info_error)
 
     def _connect_remote(self, device: dict):
-        rustdesk_id = device.get("rustdeskId")
-        if not rustdesk.is_installed():
-            if not rustdesk.can_install():
-                QDesktopServices.openUrl(QUrl(rustdesk.DOWNLOAD_URL))
-                return
-            # Instalarlo para conectarse no comparte este equipo: eso sigue siendo opcional.
-            self._install_rustdesk(on_installed=lambda _id: self._connect_remote(device))
-            if self._installing_rustdesk:
-                self.show_settings()
+        """Abre en el navegador la sesión remota del equipo en MeshCentral."""
+        device_id = device.get("id")
+        if not device_id:
             return
-        try:
-            rustdesk.connect(rustdesk_id)
-        except rustdesk.RustDeskError as error:
-            QMessageBox.warning(self, "Acceso remoto", str(error))
+
+        def on_success(response: dict):
+            url = str(response.get("url") or "")
+            if url.startswith(("https://", "http://")):
+                QDesktopServices.openUrl(QUrl(url))
+            else:
+                QMessageBox.warning(self, "Acceso remoto", response.get("description")
+                                    or "El servidor no devolvió la dirección del equipo.")
+
+        def on_error(error):
+            if is_unauthorized(error):
+                self.on_session_expired()
+                return
+            logger.warning("No se pudo abrir el acceso remoto: %s", error)
+            QMessageBox.warning(self, "Acceso remoto", self._api_message(error))
+
+        run_in_background(lambda: self.devices_service.remote_session(str(device_id)),
+                          on_success=on_success, on_error=on_error)
 
     def _refresh_remote_status(self, force: bool = False):
-        """Muestra si RustDesk está instalado y su ID. Se consulta en segundo plano (tarda)."""
-        if self._installing_rustdesk:
+        """Muestra si el agente está instalado. Se consulta en segundo plano (tarda)."""
+        if self._installing_agent:
             return
-        self.remote_status.setText("Buscando RustDesk…")
+        self.remote_status.setText("Buscando el agente de acceso remoto…")
 
-        def show(rustdesk_id):
-            if self._installing_rustdesk:
+        def show(installed: bool):
+            if self._installing_agent:
                 return
-            enabled = self.preferences.remote_access
-            if not rustdesk_id:
-                if rustdesk.is_installed():
-                    text = "RustDesk está instalado, pero aún no muestra su ID. Vuelve a abrir esta pantalla en un momento."
-                elif rustdesk.can_install():
-                    text = "Al activarlo, OurDevices instalará RustDesk por ti."
-                else:
-                    text = (f'Necesita RustDesk: <a href="{rustdesk.DOWNLOAD_URL}">descárgalo aquí</a> '
-                            "y vuelve a abrir esta pantalla.")
-                self.remote_status.setText(text)
-            elif enabled:
-                self.remote_status.setText(
-                    f"ID {rustdesk_id}: tus otros equipos y la web mostrarán «Conectar» para este. "
-                    "RustDesk seguirá pidiendo su contraseña o tu aceptación aquí."
-                )
+            if not installed:
+                text = ("No instalado. Al activarlo, OurDevices instalará el agente por ti."
+                        if meshagent.can_install()
+                        else "No instalado. En este sistema el agente se instala a mano.")
+            elif self.preferences.remote_access:
+                text = ("Agente de acceso remoto instalado: tus otros equipos y la web mostrarán "
+                        "«Conectar» para este.")
             else:
-                self.remote_status.setText(
-                    f"RustDesk instalado (ID {rustdesk_id}). No se comparte con tu cuenta."
-                )
+                text = "Agente de acceso remoto instalado. No se comparte con tu cuenta."
+            self.remote_status.setText(text)
 
-        run_in_background(lambda: rustdesk.get_id(force=force), on_success=show,
-                          on_error=lambda _error: show(None))
+        run_in_background(lambda: meshagent.is_installed(force=force), on_success=show,
+                          on_error=lambda _error: show(False))
 
     def set_autostart(self, enabled: bool):
         try:

@@ -84,6 +84,10 @@ public class DeviceEntity {
     @Column(name = "rustdesk_id", length = 32)
     private String rustdeskId;
 
+    // 🔹 Acceso remoto con MeshCentral: el dueño lo activó y el agente está instalado.
+    @Column(name = "remote_access_enabled", columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private boolean remoteAccessEnabled;
+
     @Column(name = "alerts_muted", columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean alertsMuted;
 

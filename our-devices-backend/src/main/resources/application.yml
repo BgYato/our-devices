@@ -52,6 +52,13 @@ app:
       bot-token: ${APP_ALERTS_TELEGRAM_BOT_TOKEN:}
       # Usuario del bot (sin @), para mostrar el enlace en la web.
       bot-username: ${APP_ALERTS_TELEGRAM_BOT_USERNAME:}
+  remote:
+    meshcentral:
+      # Acceso remoto (MeshCentral, servicio meshcentral del compose). Sin contraseña = deshabilitado.
+      internal-url: ${MESHCENTRAL_INTERNAL_URL:http://ourdevices-meshcentral:4430}
+      public-url: ${MESHCENTRAL_PUBLIC_URL:}
+      service-user: ${MESHCENTRAL_SERVICE_USER:ourdevices-service}
+      service-password: ${MESHCENTRAL_SERVICE_PASSWORD:}
   stats:
     # Credencial del panel de servicios para /internal/stats y /internal/reports-health.
     # Vacía = esos endpoints responden 404 (deshabilitados).

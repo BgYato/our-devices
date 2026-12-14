@@ -345,7 +345,9 @@ Configuración en el panel:
    - **OurDevices API:** `http://ourdevices-frontend/actuator/health`, palabra clave `UP`.
    - **OurDevices reportes:** `http://ourdevices-frontend/internal/reports-health?token=<credencial>`. Avisa cuando los dispositivos dejan de reportar, aunque la web siga arriba.
 
-### 🖥️ Acceso remoto con RustDesk
+### 🖥️ Acceso remoto con RustDesk (en retirada)
+
+> El cliente de escritorio ya usa MeshCentral (sección anterior); la web aún muestra el botón de RustDesk para los equipos que lo reportaban. Esta sección se eliminará cuando la web pase a MeshCentral.
 
 OurDevices no hace escritorio remoto por su cuenta: se apoya en [RustDesk](https://rustdesk.com), que es software libre, y lo instala por ti. Solo hay que descargar OurDevices.
 
@@ -375,7 +377,7 @@ Con [MeshCentral](https://github.com/Ylianst/MeshCentral) (Apache-2.0) el equipo
    docker exec -it auth-bgyato node scripts/create-app.js --name "Acceso remoto" \
      --redirect https://remote.bgyato.com/auth-oidc-callback \
      --logout https://remote.bgyato.com/login --home https://remote.bgyato.com/ \
-     --access restricted --roles admin,user --role user
+     --access all --roles admin,user --role user
    ```
    Imprime `AUTH_CLIENT_ID` y `AUTH_CLIENT_SECRET` (el secreto se muestra una sola vez). También puedes crearla desde **Aplicaciones** en la web de Cuenta bgyato: confidencial, con esas mismas URLs. El superadmin de Cuenta bgyato ya entra como administrador; a otras personas dales acceso a la app desde Cuenta bgyato (rol `admin` o `user`).
 3. **Variables en el `.env` de Our Devices:**
@@ -385,7 +387,9 @@ Con [MeshCentral](https://github.com/Ylianst/MeshCentral) (Apache-2.0) el equipo
    MESHCENTRAL_OIDC_CLIENT_ID=<AUTH_CLIENT_ID>
    MESHCENTRAL_OIDC_CLIENT_SECRET=<AUTH_CLIENT_SECRET>
    MESHCENTRAL_SESSION_KEY=<openssl rand -hex 32>
+   MESHCENTRAL_SERVICE_PASSWORD=<openssl rand -hex 32>
    ```
+   `MESHCENTRAL_SERVICE_PASSWORD` es la cuenta de servicio (`ourdevices-service`) con la que el backend crea un grupo por usuario; MeshCentral la crea o actualiza al arrancar. Después de ponerla, reconstruye también el backend (`docker compose up -d --build backend`).
 4. **Arrancar:**
    ```bash
    docker compose --profile remote-access up -d --build meshcentral
@@ -393,12 +397,14 @@ Con [MeshCentral](https://github.com/Ylianst/MeshCentral) (Apache-2.0) el equipo
    ```
    El primer arranque genera certificados y descarga los agentes (~100 MB) al volumen `our-devices_meshcentral-data`; tarda unos minutos.
 5. **Entrar** en `https://remote.bgyato.com` → **Entrar con Cuenta bgyato**.
-6. **Crear el grupo de equipos:** en MeshCentral, **Agregar grupo de dispositivos** (tipo "Administrar usando un agente de software"), por ejemplo `Our Devices`.
+   Con `--access all`, todo usuario de Cuenta bgyato puede entrar (cada uno ve solo su propio grupo). Si prefieres elegir quién, usa `--access restricted` y da acceso desde Cuenta bgyato.
 
 #### Añadir un equipo y conectarte
 
-- **Añadir:** en el grupo, **Agregar agente** → Windows → descarga el instalador en el equipo y ejecútalo (pide permiso de administrador una vez). El equipo aparece en el grupo con su nombre de Windows.
-- **Conectarte:** desde cualquier navegador, entra a `https://remote.bgyato.com`, abre el equipo y elige **Escritorio**. También tienes **Terminal** y **Archivos**.
+- **Añadir (automático):** en el cliente de escritorio, **Configuración → Privacidad → Permitir el acceso remoto**. El backend crea (la primera vez) el grupo `Our Devices · <usuario>` y el cliente descarga e instala el agente de ese grupo; Windows pide permiso de administrador una vez. El equipo aparece en el grupo con su nombre de Windows.
+- **Permisos:** cada usuario controla solo los equipos de su grupo, sin poder editar el grupo ni compartirlo. El permiso se le da la primera vez que pulsa **Conectar** después de haber entrado una vez a `https://remote.bgyato.com` con Cuenta bgyato (su cuenta de MeshCentral se crea en ese primer ingreso).
+- **Conectarte:** en el cliente, **Conectar** en otro de tus equipos abre su escritorio en el navegador. También puedes entrar a `https://remote.bgyato.com`, abrir el equipo y elegir **Escritorio**, **Terminal** o **Archivos**.
+- **Manual:** sin cliente (o en Linux/macOS), en MeshCentral abre tu grupo → **Agregar agente** y sigue las instrucciones.
 
 #### Notas
 

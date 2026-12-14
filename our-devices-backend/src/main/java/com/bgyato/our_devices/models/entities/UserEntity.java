@@ -34,6 +34,10 @@ public class UserEntity {
     @Column(name = "oidc_subject", unique = true)
     private String oidcSubject;
 
+    /** Grupo de MeshCentral con los equipos de este usuario (acceso remoto); se crea al primer uso. */
+    @Column(name = "mesh_group_id", length = 160)
+    private String meshGroupId;
+
     @Column(name = "is_deleted",columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean isDeleted = false;
 

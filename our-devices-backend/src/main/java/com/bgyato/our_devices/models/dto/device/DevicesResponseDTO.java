@@ -28,4 +28,6 @@ public class DevicesResponseDTO {
     private DeviceTelemetryResponseDTO telemetry;
     /** ID de RustDesk para conectarse a este equipo; null si no comparte acceso remoto. */
     private String rustdeskId;
+    /** El equipo tiene el acceso remoto (MeshCentral) activado y el agente instalado. */
+    private boolean remoteAccessEnabled;
 }

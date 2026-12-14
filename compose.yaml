@@ -47,6 +47,11 @@ services:
       APP_ALERTS_MAIL_FROM: ${APP_ALERTS_MAIL_FROM:-}
       APP_ALERTS_TELEGRAM_BOT_TOKEN: ${APP_ALERTS_TELEGRAM_BOT_TOKEN:-}
       APP_ALERTS_TELEGRAM_BOT_USERNAME: ${APP_ALERTS_TELEGRAM_BOT_USERNAME:-}
+      # Acceso remoto: el backend maneja MeshCentral con su cuenta de servicio por la red del túnel.
+      MESHCENTRAL_INTERNAL_URL: http://ourdevices-meshcentral:4430
+      MESHCENTRAL_PUBLIC_URL: ${MESHCENTRAL_HOSTNAME:+https://${MESHCENTRAL_HOSTNAME}}
+      MESHCENTRAL_SERVICE_USER: ${MESHCENTRAL_SERVICE_USER:-ourdevices-service}
+      MESHCENTRAL_SERVICE_PASSWORD: ${MESHCENTRAL_SERVICE_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy
@@ -90,6 +95,9 @@ services:
       MESHCENTRAL_OIDC_CLIENT_SECRET: ${MESHCENTRAL_OIDC_CLIENT_SECRET:-}
       MESHCENTRAL_SESSION_KEY: ${MESHCENTRAL_SESSION_KEY:-}
       MESHCENTRAL_PASSWORD_LOGIN: ${MESHCENTRAL_PASSWORD_LOGIN:-false}
+      # Cuenta de servicio con la que el backend crea un grupo por usuario (se crea al arrancar).
+      MESHCENTRAL_SERVICE_USER: ${MESHCENTRAL_SERVICE_USER:-ourdevices-service}
+      MESHCENTRAL_SERVICE_PASSWORD: ${MESHCENTRAL_SERVICE_PASSWORD:-}
     volumes:
       - meshcentral_data:/opt/meshcentral/meshcentral-data
       - meshcentral_files:/opt/meshcentral/meshcentral-files

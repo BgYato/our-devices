@@ -9,7 +9,9 @@
     "heartbeat_device": "/devices/{deviceId}/heartbeat",
     "disconnect_device": "/devices/{deviceId}/disconnect",
     "get_specs": "/device-specs/{deviceId}",
-    "register_specs": "/device-specs"
+    "register_specs": "/device-specs",
+    "remote_agent": "/remote-access/agent",
+    "device_remote": "/devices/{deviceId}/remote"
   },
   "oidc": {
     "issuer": "https://auth.bgyato.com",

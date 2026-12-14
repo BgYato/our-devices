@@ -73,7 +73,7 @@ public class DeviceHeartbeatDTO {
 
     private Boolean locationSharingEnabled;
 
-    /** El dueño activó el acceso remoto con RustDesk en este equipo. null = el agente no lo maneja. */
+    /** El dueño activó el acceso remoto en este equipo (y el agente está instalado). null = el cliente no lo maneja. */
     private Boolean remoteAccessEnabled;
 
     /** ID de RustDesk, sin espacios. Solo se guarda con remoteAccessEnabled=true. */

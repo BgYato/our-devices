@@ -6,6 +6,7 @@ FROM ghcr.io/ylianst/meshcentral:1.3.2
 # (los secretos no quedan en la imagen ni en el repositorio).
 COPY config.template.json /opt/meshcentral/config.template.json
 COPY render-config.mjs /opt/meshcentral/render-config.mjs
+COPY service-account.sh /opt/meshcentral/service-account.sh
 
 # Módulos del login OIDC: MeshCentral los instala al arrancar si faltan; aquí quedan en la imagen
 # para no depender de npm en cada arranque (versiones que pide MeshCentral 1.3.2).
@@ -18,4 +19,4 @@ ENV DYNAMIC_CONFIG=false \
     CONFIG_FILE=/opt/meshcentral/meshcentral-data/config.json \
     NODE_OPTIONS="--dns-result-order=ipv4first --network-family-autoselection-attempt-timeout=2000"
 
-ENTRYPOINT ["/bin/bash", "-c", "node /opt/meshcentral/render-config.mjs && exec /bin/bash /opt/meshcentral/entrypoint.sh"]
+ENTRYPOINT ["/bin/bash", "-c", "node /opt/meshcentral/render-config.mjs && /bin/bash /opt/meshcentral/service-account.sh && exec /bin/bash /opt/meshcentral/entrypoint.sh"]

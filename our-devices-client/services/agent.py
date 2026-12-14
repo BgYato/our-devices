@@ -37,7 +37,7 @@ class AgentService:
         share_wifi_ssid: bool = False,
         share_remote_access: bool = False,
     ) -> dict[str, Any]:
-        from services import rustdesk
+        from services import meshagent
         from utils.system_info import SystemInfo
 
         endpoint = self.endpoints["heartbeat_device"].replace("{deviceId}", device_id)
@@ -47,9 +47,8 @@ class AgentService:
         telemetry["latitude"] = None
         telemetry["longitude"] = None
         telemetry["locationAccuracyMeters"] = None
-        # Desactivado (o sin RustDesk instalado), el servidor borra el ID que tuviera guardado.
-        telemetry["remoteAccessEnabled"] = share_remote_access
-        telemetry["rustdeskId"] = rustdesk.get_id() if share_remote_access else None
+        # Acceso remoto: activado por el dueño y con el agente de MeshCentral instalado.
+        telemetry["remoteAccessEnabled"] = share_remote_access and meshagent.is_installed()
         location_warning = None
         location_updated = False
         if share_location and self._location_due(telemetry.get("ipAddress")):

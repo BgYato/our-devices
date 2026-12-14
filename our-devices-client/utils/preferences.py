@@ -55,7 +55,7 @@ class Preferences:
 
     @property
     def remote_access(self) -> bool:
-        """Compartir el ID de RustDesk para conectarse desde la web. Apagado por defecto."""
+        """Permitir el acceso remoto con el agente de MeshCentral. Apagado por defecto."""
         return self._get(_REMOTE_ACCESS, False)
 
     @remote_access.setter
