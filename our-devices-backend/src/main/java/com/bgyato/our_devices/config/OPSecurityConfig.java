@@ -9,11 +9,14 @@ import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -27,6 +30,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -36,6 +41,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Configuration
 @RequiredArgsConstructor
 public class OPSecurityConfig {
@@ -128,6 +134,31 @@ public class OPSecurityConfig {
         return decoder;
     }
 
+    /**
+     * Token rechazado: 401 (la web vuelve al login). Token válido pero cuenta local inutilizable
+     * (sin correo verificado, desactivada, ya ligada a otra identidad): 403 con el motivo, para
+     * no meter al usuario en un bucle de login sin explicación. Ambos casos quedan en el log.
+     */
+    private AuthenticationEntryPoint bearerEntryPoint() {
+        BearerTokenAuthenticationEntryPoint standard = new BearerTokenAuthenticationEntryPoint();
+        return (request, response, exception) -> {
+            if (exception instanceof DisabledException) {
+                log.warn("Token OIDC válido, pero la cuenta no se pudo usar ({}): {}",
+                        request.getRequestURI(), exception.getMessage());
+                securityErrorResponder.write(response, HttpStatus.FORBIDDEN, SecurityErrorResponder.CODE_FORBIDDEN,
+                        exception.getMessage(), "OidcAccountUnavailable");
+                return;
+            }
+            String reason = exception.getMessage();
+            if (reason != null && reason.contains("expired")) {
+                log.debug("Access token vencido en {}", request.getRequestURI());
+            } else {
+                log.warn("Access token rechazado en {}: {}", request.getRequestURI(), reason);
+            }
+            standard.commence(request, response, exception);
+        };
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
@@ -159,6 +190,7 @@ public class OPSecurityConfig {
                         .accessDeniedHandler(securityErrorResponder.accessDeniedHandler())
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
+                        .authenticationEntryPoint(bearerEntryPoint())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(oidcUserAuthenticationConverter)))
                 .addFilterBefore(deviceTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
