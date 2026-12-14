@@ -345,13 +345,17 @@ Configuración en el panel:
 
 ### 🖥️ Acceso remoto con RustDesk
 
-OurDevices no hace escritorio remoto por su cuenta: se integra con [RustDesk](https://rustdesk.com) (software libre).
+OurDevices no hace escritorio remoto por su cuenta: se apoya en [RustDesk](https://rustdesk.com), que es software libre, y lo instala por ti. Solo hay que descargar OurDevices.
 
-1. Instala RustDesk en el PC o portátil.
-2. En el cliente de escritorio de OurDevices, abre **Configuración → Privacidad** y activa **Permitir el acceso remoto con RustDesk**. Está apagado por defecto. El cliente detecta RustDesk (`rustdesk --get-id`) y muestra el ID que va a compartir.
-3. En la web aparece **Conectar** en la tarjeta del equipo, y el ID con **Copiar ID** en sus detalles. «Conectar» abre `rustdesk://<ID>`, así que el equipo desde el que te conectas también necesita RustDesk instalado.
+- **Compartir un equipo:** en el cliente de escritorio, **Configuración → Privacidad → Permitir el acceso remoto con RustDesk** (apagado por defecto). Si RustDesk no está instalado, OurDevices lo descarga, comprueba que no fue alterado y lo instala en silencio. Windows pide permiso de administrador una vez. Después reporta el ID de RustDesk del equipo.
+- **Conectarse:** en el cliente, la lista de tus otros equipos muestra **Conectar** en los que comparten acceso; si este equipo aún no tiene RustDesk, lo instala primero. En la web, la tarjeta del equipo tiene **Conectar** (`rustdesk://<ID>`, necesita RustDesk instalado) y los detalles muestran el ID con **Copiar ID**.
 
-La conexión la hace RustDesk de punta a punta. El equipo remoto sigue pidiendo su contraseña de RustDesk o que alguien acepte. OurDevices solo guarda el ID, visible únicamente para el dueño del equipo. Al desactivar la opción o desinstalar RustDesk, el ID se borra en el siguiente reporte. Usa los servidores públicos de RustDesk salvo que configures uno propio en RustDesk; un servidor propio necesita los puertos 21115–21119 abiertos, que no pasan por Cloudflare Tunnel.
+La conexión la hace RustDesk, cifrada de punta a punta. El equipo remoto sigue pidiendo su contraseña de RustDesk o que alguien acepte. OurDevices solo guarda el ID, que ve únicamente el dueño del equipo; al desactivar la opción o desinstalar RustDesk, se borra en el siguiente reporte. Desactivar la opción no desinstala RustDesk.
+
+- **Versión instalada:** el instalador está fijado por versión y huella SHA-256 (`INSTALLER_VERSION`, `INSTALLER_URL` e `INSTALLER_SHA256` en `our-devices-client/services/rustdesk.py`). Para pasar a una versión nueva, copia el `digest` del `.msi` en la API de releases de `rustdesk/rustdesk`. Una vez instalado, RustDesk se actualiza solo.
+- **Otros sistemas:** la instalación automática es para Windows de 64 bits; en Linux y macOS se instala RustDesk a mano y OurDevices lo detecta.
+- **Servidores:** por defecto se usan los servidores públicos de RustDesk. Un servidor propio necesita los puertos 21115–21119 abiertos, que no pasan por Cloudflare Tunnel.
+- **Licencia:** RustDesk es AGPL-3.0. OurDevices descarga e instala el programa oficial sin modificarlo y lo controla solo por línea de comandos; su código está en https://github.com/rustdesk/rustdesk.
 
 ### 🔔 Alertas por dispositivo
 

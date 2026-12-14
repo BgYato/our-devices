@@ -122,7 +122,7 @@ export const sortDevices = (devices) =>
   );
 
 // Mismo formato que valida el backend: evita armar un enlace rustdesk:// con algo inesperado.
-const RUSTDESK_ID = /^[A-Za-z0-9_-]{6,32}$/;
+const RUSTDESK_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,31}$/;
 
 /** ID de RustDesk que el equipo comparte para el acceso remoto, o null. */
 export const getRustdeskId = (device) =>

@@ -129,7 +129,7 @@ class MetricTile(QFrame):
 class DeviceRow(QWidget):
     """Fila de «Mis otros dispositivos»."""
 
-    def __init__(self, device: dict, on_open):
+    def __init__(self, device: dict, on_open, on_connect):
         super().__init__()
         self.setObjectName("deviceRow")
         online = _is_online(device)
@@ -154,6 +154,14 @@ class DeviceRow(QWidget):
         text.addWidget(_label(_device_name(device), "rowTitle"))
         text.addWidget(_label(f"{type_label} · {status}", "rowCaption"))
         layout.addLayout(text, 1)
+
+        if rustdesk.normalize_id(device.get("rustdeskId")):
+            connect_button = QPushButton("Conectar")
+            connect_button.setObjectName("ghostButton")
+            connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
+            connect_button.setToolTip("Abrir este equipo con RustDesk")
+            connect_button.clicked.connect(lambda: on_connect(device))
+            layout.addWidget(connect_button)
 
         open_button = QPushButton("Ver en la web")
         open_button.setObjectName("ghostButton")
@@ -204,6 +212,7 @@ class DashboardWindow(QWidget):
         self._list_updated_at: datetime | None = None
         self._refreshing = False
         self._disposed = False
+        self._installing_rustdesk = False
 
         self.setWindowTitle("OurDevices")
         self.setMinimumSize(900, 640)
@@ -821,7 +830,7 @@ class DashboardWindow(QWidget):
             self._show_list_message("No hay resultados para esa búsqueda.")
             return
         for device in visible:
-            row = DeviceRow(device, self._open_device_in_web)
+            row = DeviceRow(device, self._open_device_in_web, self._connect_remote)
             item = QListWidgetItem()
             item.setSizeHint(row.sizeHint())
             item.setFlags(Qt.ItemFlag.ItemIsEnabled)
@@ -886,30 +895,109 @@ class DashboardWindow(QWidget):
         self._render_this_device()
 
     def set_remote_access(self, enabled: bool):
+        if enabled and not rustdesk.is_installed():
+            self._set_remote_checkbox(False)  # se marca cuando termine la instalación
+            if not rustdesk.can_install():
+                self.remote_status.setText(
+                    f'Instala RustDesk desde <a href="{rustdesk.DOWNLOAD_URL}">su página oficial</a> '
+                    "y vuelve a activar esta opción."
+                )
+                return
+            self._install_rustdesk(on_installed=lambda _id: self._enable_remote_access())
+            return
         self.preferences.remote_access = enabled
         self._refresh_remote_status(force=True)
         self.runtime.sync_now()
 
+    def _enable_remote_access(self):
+        self.preferences.remote_access = True
+        self._set_remote_checkbox(True)
+        self._refresh_remote_status()
+        self.runtime.sync_now()
+
+    def _set_remote_checkbox(self, checked: bool):
+        self.remote_checkbox.blockSignals(True)
+        self.remote_checkbox.setChecked(checked)
+        self.remote_checkbox.blockSignals(False)
+
+    def _install_rustdesk(self, on_installed) -> None:
+        """Pide confirmación e instala RustDesk en segundo plano (un aviso de administrador)."""
+        if self._installing_rustdesk:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Instalar RustDesk",
+            "El acceso remoto usa RustDesk, un programa libre de escritorio remoto.\n\n"
+            f"OurDevices descargará RustDesk {rustdesk.INSTALLER_VERSION} (unos "
+            f"{rustdesk.INSTALLER_SIZE_MB} MB) desde su publicación oficial, comprobará que no "
+            "fue alterado y lo instalará. Windows te pedirá permiso de administrador.\n\n¿Continuar?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._installing_rustdesk = True
+        self.remote_checkbox.setEnabled(False)
+        self.remote_status.setText("Descargando e instalando RustDesk… puede tardar un minuto.")
+
+        def finished():
+            self._installing_rustdesk = False
+            self.remote_checkbox.setEnabled(True)
+
+        def on_success(rustdesk_id):
+            finished()
+            self._refresh_remote_status()
+            on_installed(rustdesk_id)
+
+        def on_error(error):
+            finished()
+            logger.warning("No se pudo instalar RustDesk: %s", error)
+            message = str(error) if isinstance(error, rustdesk.RustDeskError) else "No se pudo instalar RustDesk."
+            self.remote_status.setText(message)
+
+        run_in_background(rustdesk.install, on_success=on_success, on_error=on_error)
+
+    def _connect_remote(self, device: dict):
+        rustdesk_id = device.get("rustdeskId")
+        if not rustdesk.is_installed():
+            if not rustdesk.can_install():
+                QDesktopServices.openUrl(QUrl(rustdesk.DOWNLOAD_URL))
+                return
+            # Instalarlo para conectarse no comparte este equipo: eso sigue siendo opcional.
+            self._install_rustdesk(on_installed=lambda _id: self._connect_remote(device))
+            if self._installing_rustdesk:
+                self.show_settings()
+            return
+        try:
+            rustdesk.connect(rustdesk_id)
+        except rustdesk.RustDeskError as error:
+            QMessageBox.warning(self, "Acceso remoto", str(error))
+
     def _refresh_remote_status(self, force: bool = False):
         """Muestra si RustDesk está instalado y su ID. Se consulta en segundo plano (tarda)."""
+        if self._installing_rustdesk:
+            return
         self.remote_status.setText("Buscando RustDesk…")
 
         def show(rustdesk_id):
+            if self._installing_rustdesk:
+                return
             enabled = self.preferences.remote_access
             if not rustdesk_id:
-                self.remote_status.setText(
-                    "RustDesk no está instalado en este equipo (o no se pudo leer su ID). "
-                    f'<a href="{rustdesk.DOWNLOAD_URL}">Descárgalo aquí</a> y vuelve a abrir esta pantalla.'
-                )
+                if rustdesk.is_installed():
+                    text = "RustDesk está instalado, pero aún no muestra su ID. Vuelve a abrir esta pantalla en un momento."
+                elif rustdesk.can_install():
+                    text = "Al activarlo, OurDevices instalará RustDesk por ti."
+                else:
+                    text = (f'Necesita RustDesk: <a href="{rustdesk.DOWNLOAD_URL}">descárgalo aquí</a> '
+                            "y vuelve a abrir esta pantalla.")
+                self.remote_status.setText(text)
             elif enabled:
                 self.remote_status.setText(
-                    f"ID {rustdesk_id}: la web mostrará «Conectar» para este equipo. "
+                    f"ID {rustdesk_id}: tus otros equipos y la web mostrarán «Conectar» para este. "
                     "RustDesk seguirá pidiendo su contraseña o tu aceptación aquí."
                 )
             else:
                 self.remote_status.setText(
-                    f"RustDesk detectado (ID {rustdesk_id}). No se comparte; al desactivarlo "
-                    "se borra de tu cuenta en el próximo reporte."
+                    f"RustDesk instalado (ID {rustdesk_id}). No se comparte con tu cuenta."
                 )
 
         run_in_background(lambda: rustdesk.get_id(force=force), on_success=show,

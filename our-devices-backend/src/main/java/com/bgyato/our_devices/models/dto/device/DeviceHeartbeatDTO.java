@@ -77,7 +77,8 @@ public class DeviceHeartbeatDTO {
     private Boolean remoteAccessEnabled;
 
     /** ID de RustDesk, sin espacios. Solo se guarda con remoteAccessEnabled=true. */
-    @Pattern(regexp = "^[A-Za-z0-9_-]{6,32}$", message = "El ID de RustDesk no es válido.")
+    // Empieza por letra o número: los clientes lo pasan a la línea de comandos de RustDesk.
+    @Pattern(regexp = "^[A-Za-z0-9][A-Za-z0-9_-]{5,31}$", message = "El ID de RustDesk no es válido.")
     private String rustdeskId;
 
     /**
