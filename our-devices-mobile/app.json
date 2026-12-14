@@ -2,7 +2,7 @@
   "expo": {
     "name": "OurDevices",
     "slug": "andres-yate",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "com.bgyato.ourdevicesmobile",
@@ -45,7 +45,15 @@
           "isIosBackgroundLocationEnabled": true
         }
       ],
-      "expo-background-task"
+      "expo-background-task",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# WorkManager (expo-background-task) crea su base de datos Room por reflexión: sin esto R8\n# quita el constructor de WorkDatabase_Impl y la app se cierra al abrirla.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }\n-keep class androidx.work.** { *; }"
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
