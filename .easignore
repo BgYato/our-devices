@@ -1,0 +1,40 @@
+# Qué se sube a EAS Build. EAS sube la raíz del repositorio (no solo our-devices-mobile) y, si este
+# archivo existe, ya no lee ningún .gitignore: todo lo que no deba subirse tiene que estar aquí.
+# La app solo necesita our-devices-mobile y environments.json (lo lee app.config.ts).
+
+# Los demás proyectos
+/our-devices-backend/
+/our-devices-client/
+/our-devices-frontend/
+/admin.ps1
+/*.code-workspace
+
+# Dependencias y salidas de compilación (EAS instala y compila todo de nuevo)
+node_modules/
+.expo/
+/our-devices-mobile/dist/
+/our-devices-mobile/web-build/
+/our-devices-mobile/android/
+/our-devices-mobile/ios/
+/our-devices-mobile/modules/device-metrics/android/build/
+.kotlin/
+*.tsbuildinfo
+.metro-health-check*
+
+# Ajustes y secretos locales: nunca salen del equipo
+.env
+.env*.local
+environments.local.json
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+
+# Varios
+.DS_Store
+*.log
+.vscode/
+.idea/
