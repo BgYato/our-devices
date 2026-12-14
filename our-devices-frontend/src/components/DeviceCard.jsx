@@ -1,28 +1,29 @@
+import {
+  formatDateTime,
+  formatRelative,
+  formatPercent,
+  getBatteryLevel,
+  getDeviceName,
+  getDeviceType,
+  getPresenceStyle,
+} from "../utils/device";
+
 function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
   const telemetry = device.telemetry;
-  const online = device.status
-    ? device.status.toLowerCase() === "online"
-    : Boolean(device.isOnline);
-  const battery = telemetry?.batteryLevel ?? device.batteryLevel;
-  const displayName = device.customName || device.name || "Sin nombre";
-  const deviceTypeName =
-    device.deviceTypeName ||
-    (["android", "ios"].some((name) => device.osName?.toLowerCase().includes(name))
-      ? "Móvil"
-      : battery != null
-        ? "Laptop"
-        : "Escritorio");
-  const lastSeen = device.lastSeen
-    ? new Date(device.lastSeen).toLocaleString()
-    : "Sin conexión registrada";
+  const presence = getPresenceStyle(device);
+  const battery = getBatteryLevel(device);
+  const displayName = getDeviceName(device);
+  const deviceTypeName = getDeviceType(device);
+  const lastSeen = formatRelative(device.lastSeen, "sin conexión registrada");
+  const lastSeenExact = formatDateTime(device.lastSeen, "Sin conexión registrada");
   const metrics = [
     telemetry?.cpuUsagePercent != null
-      ? { label: "CPU", value: `${Math.round(telemetry.cpuUsagePercent)}%` }
+      ? { label: "CPU", value: formatPercent(telemetry.cpuUsagePercent) }
       : null,
     telemetry?.memoryUsagePercent != null
-      ? { label: "Memoria", value: `${Math.round(telemetry.memoryUsagePercent)}%` }
+      ? { label: "Memoria", value: formatPercent(telemetry.memoryUsagePercent) }
       : null,
-    battery != null ? { label: "Batería", value: `${Math.round(battery)}%` } : null,
+    battery != null ? { label: "Batería", value: formatPercent(battery) } : null,
     telemetry?.networkType || telemetry?.wifiSsid
       ? {
           label: "Red",
@@ -37,22 +38,18 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
     <article className="flex h-[276px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-lg shadow-slate-950/20 transition duration-200 hover:-translate-y-0.5 hover:border-blue-500/40 hover:shadow-blue-950/30">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
             {deviceTypeName}
           </p>
-          <h3 className="mt-1.5 truncate text-lg font-semibold text-white" title={displayName}>
+          <h2 className="mt-1.5 truncate text-lg font-semibold text-white" title={displayName}>
             {displayName}
-          </h3>
+          </h2>
         </div>
         <span
-          className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${
-            online
-              ? "bg-emerald-400/10 text-emerald-300 ring-1 ring-emerald-400/20"
-              : "bg-slate-700/70 text-slate-300 ring-1 ring-slate-600"
-          }`}
+          className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${presence.pill}`}
         >
-          <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-400" : "bg-slate-400"}`} />
-          {online ? "En línea" : "Offline"}
+          <span className={`h-1.5 w-1.5 rounded-full ${presence.dot}`} />
+          {presence.label}
         </span>
       </div>
 
@@ -68,7 +65,7 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
               key={metric.label}
               className="min-w-0 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2"
             >
-              <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
                 {metric.label}
               </p>
               <p className="mt-1 truncate text-sm font-semibold text-slate-200" title={metric.value}>
@@ -78,13 +75,13 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
           ))}
         </div>
       ) : (
-        <div className="mt-4 flex min-h-16 items-center rounded-xl border border-dashed border-slate-800 px-3 text-xs text-slate-500">
+        <div className="mt-4 flex min-h-16 items-center rounded-xl border border-dashed border-slate-800 px-3 text-xs text-slate-400">
           Sin métricas recientes
         </div>
       )}
 
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-slate-800 pt-3">
-        <p className="min-w-0 truncate text-[11px] text-slate-500" title={lastSeen}>
+        <p className="min-w-0 truncate text-[11px] text-slate-400" title={lastSeenExact}>
           Última señal: {lastSeen}
         </p>
       </div>

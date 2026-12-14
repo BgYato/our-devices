@@ -1,127 +1,35 @@
-import { Link, router } from "expo-router";
+import { router } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { getApiBaseUrl } from "../api";
 import { useSession } from "../session";
 
-type AuthMode = "login" | "register";
-type Form = {
-  firstName: string;
-  lastName: string;
-  username: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-};
-
-const initialForm: Form = {
-  firstName: "",
-  lastName: "",
-  username: "",
-  email: "",
-  password: "",
-  confirmPassword: "",
-};
-
-function Field({
-  label,
-  value,
-  onChangeText,
-  placeholder,
-  secureTextEntry = false,
-  keyboardType = "default",
-  autoCapitalize = "none",
-}: {
-  label: string;
-  value: string;
-  onChangeText: (value: string) => void;
-  placeholder: string;
-  secureTextEntry?: boolean;
-  keyboardType?: "default" | "email-address";
-  autoCapitalize?: "none" | "words";
-}) {
-  return (
-    <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        autoCapitalize={autoCapitalize}
-        autoCorrect={false}
-        keyboardType={keyboardType}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={colors.muted}
-        secureTextEntry={secureTextEntry}
-        style={styles.input}
-        value={value}
-      />
-    </View>
-  );
-}
-
-export default function AuthScreen({ mode }: { mode: AuthMode }) {
-  const [form, setForm] = useState(initialForm);
+export default function AuthScreen() {
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const { restoreError, signIn, register } = useSession();
+  const { restoreError, signIn } = useSession();
   const apiConfigured = Boolean(getApiBaseUrl());
-
-  const updateForm = (key: keyof Form, value: string) => {
-    setForm((current) => ({ ...current, [key]: value }));
-  };
 
   const handleSubmit = async () => {
     setErrorMessage("");
     if (!apiConfigured) {
-      setErrorMessage("Configura EXPO_PUBLIC_API_URL en our-devices-mobile/.env.");
+      setErrorMessage(
+        "No hay URL de la API: revisa APP_ENV y environments.json, o EXPO_PUBLIC_API_URL en our-devices-mobile/.env.",
+      );
       return;
-    }
-    if (!form.email.trim() || !form.password) {
-      setErrorMessage("Completa el correo o usuario y la contraseña.");
-      return;
-    }
-    if (mode === "register") {
-      if (!form.firstName.trim() || !form.lastName.trim() || !form.username.trim()) {
-        setErrorMessage("Completa todos los campos.");
-        return;
-      }
-      if (form.password.length < 8 || form.password.length > 72) {
-        setErrorMessage("La contraseña debe tener entre 8 y 72 caracteres.");
-        return;
-      }
-      if (!/^[A-Za-z0-9._-]{3,30}$/.test(form.username.trim())) {
-        setErrorMessage("El usuario debe tener 3-30 caracteres alfanuméricos, punto, guion o guion bajo.");
-        return;
-      }
-      if (form.password !== form.confirmPassword) {
-        setErrorMessage("Las contraseñas no coinciden.");
-        return;
-      }
     }
 
     setBusy(true);
     try {
-      if (mode === "register") {
-        await register({
-          firstName: form.firstName.trim(),
-          lastName: form.lastName.trim(),
-          username: form.username.trim(),
-          email: form.email.trim(),
-          password: form.password,
-        });
-      } else {
-        await signIn(form.email.trim(), form.password);
-      }
+      await signIn();
       router.replace("/dashboard");
     } catch (error) {
       setErrorMessage(
@@ -132,13 +40,12 @@ export default function AuthScreen({ mode }: { mode: AuthMode }) {
     }
   };
 
-  const heading = mode === "login" ? "Qué bueno verte" : "Empieza ahora";
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={styles.screen}
     >
-      <ScrollView contentContainerStyle={styles.authScroll} keyboardShouldPersistTaps="handled">
+      <View style={styles.authContent}>
         <View style={styles.brandMark}>
           <Text style={styles.brandMarkText}>OD</Text>
         </View>
@@ -148,60 +55,10 @@ export default function AuthScreen({ mode }: { mode: AuthMode }) {
         </Text>
 
         <View style={styles.authCard}>
-          <Text style={styles.formTitle}>{heading}</Text>
+          <Text style={styles.formTitle}>Qué bueno verte</Text>
           <Text style={styles.formDescription}>
-            {mode === "login"
-              ? "Accede para consultar el estado de tus equipos."
-              : "Crea tu cuenta y registra este teléfono."}
+            Accede de forma segura con tu Cuenta bgyato para consultar tus equipos.
           </Text>
-
-          {mode === "register" && (
-            <>
-              <Field
-                autoCapitalize="words"
-                label="Nombre"
-                onChangeText={(value) => updateForm("firstName", value)}
-                placeholder="Tu nombre"
-                value={form.firstName}
-              />
-              <Field
-                autoCapitalize="words"
-                label="Apellido"
-                onChangeText={(value) => updateForm("lastName", value)}
-                placeholder="Tu apellido"
-                value={form.lastName}
-              />
-              <Field
-                label="Nombre de usuario"
-                onChangeText={(value) => updateForm("username", value)}
-                placeholder="usuario"
-                value={form.username}
-              />
-            </>
-          )}
-          <Field
-            keyboardType={mode === "login" ? "default" : "email-address"}
-            label={mode === "login" ? "Correo o usuario" : "Correo electrónico"}
-            onChangeText={(value) => updateForm("email", value)}
-            placeholder={mode === "login" ? "correo@dominio.com o usuario" : "correo@dominio.com"}
-            value={form.email}
-          />
-          <Field
-            label="Contraseña"
-            onChangeText={(value) => updateForm("password", value)}
-            placeholder={mode === "register" ? "Mínimo 8 caracteres" : "Tu contraseña"}
-            secureTextEntry
-            value={form.password}
-          />
-          {mode === "register" && (
-            <Field
-              label="Confirmar contraseña"
-              onChangeText={(value) => updateForm("confirmPassword", value)}
-              placeholder="Repite la contraseña"
-              secureTextEntry
-              value={form.confirmPassword}
-            />
-          )}
 
           {!apiConfigured ? (
             <Text style={styles.warning}>
@@ -219,22 +76,11 @@ export default function AuthScreen({ mode }: { mode: AuthMode }) {
             {busy ? (
               <ActivityIndicator color={colors.white} />
             ) : (
-              <Text style={styles.buttonText}>
-                {mode === "login" ? "Iniciar sesión" : "Crear cuenta"}
-              </Text>
+              <Text style={styles.buttonText}>Continuar con Cuenta bgyato</Text>
             )}
           </Pressable>
         </View>
-
-        <View style={styles.switchRow}>
-          <Text style={styles.switchText}>
-            {mode === "login" ? "¿No tienes una cuenta?" : "¿Ya tienes cuenta?"}
-          </Text>
-          <Link href={mode === "login" ? "/register" : "/login"} style={styles.link}>
-            {mode === "login" ? "Regístrate" : "Inicia sesión"}
-          </Link>
-        </View>
-      </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -246,7 +92,6 @@ const colors = {
   border: "#26364d",
   text: "#f1f5f9",
   secondary: "#a7b5c8",
-  muted: "#74839a",
   blue: "#60a5fa",
   white: "#ffffff",
   red: "#fca5a5",
@@ -254,11 +99,10 @@ const colors = {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  authScroll: {
-    flexGrow: 1,
+  authContent: {
+    flex: 1,
     justifyContent: "center",
     paddingHorizontal: 22,
-    paddingVertical: 36,
   },
   brandMark: {
     width: 54,
@@ -305,18 +149,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
-  field: { marginTop: 12 },
-  fieldLabel: { marginBottom: 7, color: "#d3dbea", fontSize: 13, fontWeight: "600" },
-  input: {
-    minHeight: 48,
-    paddingHorizontal: 13,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 11,
-    backgroundColor: colors.background,
-    color: colors.text,
-    fontSize: 14,
-  },
   button: {
     minHeight: 48,
     alignItems: "center",
@@ -341,12 +173,4 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   warning: { marginTop: 14, color: "#fbbf24", fontSize: 12, lineHeight: 18 },
-  switchRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 5,
-    marginTop: 20,
-  },
-  switchText: { color: colors.secondary, fontSize: 13 },
-  link: { color: colors.blue, fontSize: 13, fontWeight: "700" },
 });

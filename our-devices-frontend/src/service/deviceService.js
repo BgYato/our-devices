@@ -40,3 +40,16 @@ export const getDeviceSpecs = async (deviceId) => {
     throw error;
   }
 };
+
+/** Métricas (una muestra cada 5 min) y sesiones de conexión de las últimas `hours` horas. */
+export const getDeviceHistory = async (deviceId, hours) => {
+  try {
+    const response = await axiosInstance.get(`/devices/${deviceId}/history`, {
+      params: { hours },
+    });
+    return response.data;
+  } catch (error) {
+    console.error("Error obteniendo el historial:", error);
+    throw error;
+  }
+};

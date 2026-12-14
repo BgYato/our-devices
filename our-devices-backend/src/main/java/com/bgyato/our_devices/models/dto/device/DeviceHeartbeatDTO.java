@@ -21,6 +21,13 @@ public class DeviceHeartbeatDTO {
     @Max(100)
     private Integer batteryLevel;
 
+    /** null si el equipo no tiene batería o el sistema no lo informa. */
+    private Boolean batteryCharging;
+
+    /** Minutos de batería que estima el sistema; solo al descargar. */
+    @PositiveOrZero
+    private Integer batteryMinutesLeft;
+
     @Min(0)
     @Max(100)
     private Double cpuUsagePercent;
@@ -64,6 +71,12 @@ public class DeviceHeartbeatDTO {
     private Double locationAccuracyMeters;
 
     private Boolean locationSharingEnabled;
+
+    /**
+     * true cuando el reporte sale de una tarea en segundo plano del móvil. Es un reporte ligero:
+     * solo batería, tipo de red y ubicación; el resto de métricas guardadas se conserva.
+     */
+    private Boolean background;
 
     @AssertTrue(message = "La latitud y la longitud deben enviarse juntas.")
     public boolean isLocationCoordinatesValid() {

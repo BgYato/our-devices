@@ -3,6 +3,7 @@ package com.bgyato.our_devices.controllers;
 import com.bgyato.our_devices.models.dto.device_type.DeviceTypeResponseDTO;
 import com.bgyato.our_devices.models.dto.device_type.DeviceTypeSaveDTO;
 import com.bgyato.our_devices.services.interfaces.IDeviceTypeService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,8 +19,8 @@ public class DeviceTypeController {
     private final IDeviceTypeService deviceTypeService;
 
     @PostMapping
-    public ResponseEntity<DeviceTypeResponseDTO> createType(@RequestBody DeviceTypeSaveDTO type) {
-        return ResponseEntity.status(HttpStatus.OK).body(deviceTypeService.create(type));
+    public ResponseEntity<DeviceTypeResponseDTO> createType(@Valid @RequestBody DeviceTypeSaveDTO type) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(deviceTypeService.create(type));
     }
 
     @GetMapping
@@ -38,7 +39,7 @@ public class DeviceTypeController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<DeviceTypeResponseDTO> updateType(@PathVariable String id, @RequestBody DeviceTypeSaveDTO type) {
+    public ResponseEntity<DeviceTypeResponseDTO> updateType(@PathVariable String id, @Valid @RequestBody DeviceTypeSaveDTO type) {
         return ResponseEntity.ok(deviceTypeService.update(id, type));
     }
 

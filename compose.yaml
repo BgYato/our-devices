@@ -7,6 +7,10 @@ services:
     environment:
       MYSQL_DATABASE: our_devices
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Copy .env.example to .env and set MYSQL_ROOT_PASSWORD}
+      # Usuario de la aplicación con permisos solo sobre our_devices.
+      # MySQL lo crea únicamente al inicializar un volumen vacío (ver README para volúmenes existentes).
+      MYSQL_USER: ${MYSQL_USER:-}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-}
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -21,11 +25,18 @@ services:
       context: ./our-devices-backend
     restart: unless-stopped
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/our_devices?useSSL=false&serverTimezone=UTC
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Copy .env.example to .env and set MYSQL_ROOT_PASSWORD}
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/our_devices?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      # Si MYSQL_USER no está definido se mantiene root para no romper instalaciones existentes.
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-root}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-${MYSQL_ROOT_PASSWORD}}
       JWT_KEY: ${JWT_KEY:?Set JWT_KEY in .env to a random Base64 key}
-      APP_CORS_ALLOWED_ORIGINS: http://localhost:5173,https://ourdevices.bgyato.com
+      # La web de Docker y la de producción usan el mismo origen que la API: CORS solo hace falta
+      # para el servidor de desarrollo de Vite.
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,https://ourdevices.bgyato.com}
+      APP_ADMIN_EMAILS: ${APP_ADMIN_EMAILS:-}
+      # Credencial del panel de servicios para /internal/stats (vacía = deshabilitado).
+      APP_STATS_TOKEN: ${APP_STATS_TOKEN:-}
+      APP_STATS_MAX_SILENCE_MINUTES: ${APP_STATS_MAX_SILENCE_MINUTES:-180}
     depends_on:
       db:
         condition: service_healthy
@@ -41,18 +52,19 @@ services:
     depends_on:
       - backend
     ports:
-      - "127.0.0.1:8081:80"
-
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    command: tunnel --no-autoupdate run
-    restart: unless-stopped
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    depends_on:
-      - frontend
-    profiles:
-      - tunnel
+      # Cambia WEB_PORT en .env si el 8081 está ocupado (y la URL de «docker» en environments.local.json).
+      - "127.0.0.1:${WEB_PORT:-8081}:80"
+    networks:
+      default:
+        {}
+      cloudflare-tunnel:
+        aliases:
+          - ourdevices-frontend
 
 volumes:
   mysql_data:
+
+networks:
+  cloudflare-tunnel:
+    external: true
+    name: cloudflare-tunnel

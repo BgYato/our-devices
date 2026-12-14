@@ -11,11 +11,10 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.MySQL8Dialect
+      # Usa "validate" cuando el esquema se gestione con migraciones (SPRING_JPA_HIBERNATE_DDL_AUTO).
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
+    # El dialecto de MySQL se detecta solo; MySQL8Dialect está obsoleto en Hibernate 6.
+    show-sql: false
     open-in-view: false
 
 auth:
@@ -28,4 +27,26 @@ auth:
 logging:
   level:
     org.springframework: INFO
-    org.hibernate.SQL: DEBUG
+    # Pon DEBUG (LOG_SQL_LEVEL=DEBUG) solo para depurar: cada heartbeat genera varias consultas.
+    org.hibernate.SQL: ${LOG_SQL_LEVEL:INFO}
+
+app:
+  jwt:
+    # Obligatoria: clave aleatoria Base64 de al menos 32 bytes.
+    key: ${JWT_KEY:}
+  stats:
+    # Credencial del panel de servicios para /internal/stats y /internal/reports-health.
+    # Vacía = esos endpoints responden 404 (deshabilitados).
+    token: ${APP_STATS_TOKEN:}
+    # Minutos sin ningún reporte de dispositivos antes de que /internal/reports-health dé 503.
+    max-silence-minutes: ${APP_STATS_MAX_SILENCE_MINUTES:180}
+
+# Solo /actuator/health, sin detalles: el panel lo consulta para saber si la API y MySQL responden.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

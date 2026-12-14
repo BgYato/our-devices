@@ -49,10 +49,11 @@ class LocationService:
 
         async def read_position() -> dict[str, float]:
             geolocator = geolocator_type()
-            geolocator.desired_accuracy = position_accuracy.HIGH
-            geolocator.desired_accuracy_in_meters = 10
+            # Precisión normal (Wi-Fi/IP): un PC casi nunca se mueve y el GPS de alta precisión
+            # gasta batería. Acepta una posición de hasta 5 min que Windows ya tenga en caché.
+            geolocator.desired_accuracy = position_accuracy.DEFAULT
             position = await geolocator.get_geoposition_async(
-                timedelta(seconds=5),
+                timedelta(minutes=5),
                 timedelta(seconds=20),
             )
             coordinate = position.coordinate

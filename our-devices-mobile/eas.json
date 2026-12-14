@@ -7,7 +7,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://ourdevices.bgyato.com"
+        "APP_ENV": "production"
       },
       "android": {
         "buildType": "apk"
@@ -16,7 +16,7 @@
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://ourdevices.bgyato.com"
+        "APP_ENV": "production"
       },
       "android": {
         "buildType": "apk"
@@ -24,7 +24,7 @@
     },
     "production": {
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://ourdevices.bgyato.com"
+        "APP_ENV": "production"
       },
       "android": {
         "buildType": "app-bundle"

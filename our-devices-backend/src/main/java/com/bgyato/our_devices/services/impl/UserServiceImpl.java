@@ -3,7 +3,8 @@ package com.bgyato.our_devices.services.impl;
 import com.bgyato.our_devices.exceptions.commons.BadCredentialsException;
 import com.bgyato.our_devices.exceptions.commons.EntityAlreadyExistsException;
 import com.bgyato.our_devices.exceptions.commons.EntityNotFoundException;
-import com.bgyato.our_devices.models.dto.*;
+import com.bgyato.our_devices.exceptions.commons.InvalidFieldFormatException;
+import com.bgyato.our_devices.models.dto.PasswordDTO;
 import com.bgyato.our_devices.models.dto.user.UsersCreateDTO;
 import com.bgyato.our_devices.models.dto.user.UsersResponseDTO;
 import com.bgyato.our_devices.models.dto.user.UsersUpdateDTO;
@@ -14,16 +15,15 @@ import com.bgyato.our_devices.services.interfaces.IUserService;
 
 import lombok.AllArgsConstructor;
 import org.modelmapper.ModelMapper;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -31,9 +31,8 @@ import java.util.UUID;
 public class UserServiceImpl implements IUserService {
 
     private final IUserRepository userRepository;
-    private ModelMapper modelMapper;
+    private final ModelMapper modelMapper;
     private final PasswordEncoder passwordEncoder;
-    private final JwtServiceImpl jwtService;
     private final OidcUserInfoClient oidcUserInfoClient;
 
     @Override
@@ -56,86 +55,15 @@ public class UserServiceImpl implements IUserService {
     }
 
     @Override
-    public List<UsersResponseDTO> getAll() {
-        return userRepository.findAll().stream().map(
-                user -> modelMapper.map(user, UsersResponseDTO.class)
-        ).toList();
-    }
-
-    @Override
     public UsersResponseDTO getUserById(String id) {
-        Optional<UserEntity> user = userRepository.findById(id);
-        if (user.isEmpty()) throw new EntityNotFoundException("El usuario no existe");
-        return modelMapper.map(user, UsersResponseDTO.class);
+        return userRepository.findByIdAndIsDeletedFalse(id)
+                .map(user -> modelMapper.map(user, UsersResponseDTO.class))
+                .orElseThrow(() -> new EntityNotFoundException("El usuario no existe"));
     }
 
     @Override
-    public UsersResponseDTO updateUser(String id, UsersUpdateDTO userUpdateDTO) {
-        UserEntity user = userRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("No se ha encontrado al usuario mediante el ID."));
-
-        if (userUpdateDTO.getFirstName() != null) {
-            user.setFirstName(userUpdateDTO.getFirstName());
-        }
-
-        if (userUpdateDTO.getLastName() != null) {
-            user.setLastName(userUpdateDTO.getLastName());
-        }
-
-        if (userUpdateDTO.getEmail() != null && !userUpdateDTO.getEmail().equals(user.getEmail())) {
-            if (userRepository.existsByEmailAndIsDeletedFalse(userUpdateDTO.getEmail())) {
-                throw new EntityAlreadyExistsException("El correo ya existe en la base de datos");
-            }
-            user.setEmail(userUpdateDTO.getEmail());
-        }
-
-        if (userUpdateDTO.getUsername() != null && !userUpdateDTO.getUsername().equals(user.getUsername())) {
-            if (userRepository.existsByUsernameAndIsDeletedFalse(userUpdateDTO.getUsername())) {
-                throw new EntityAlreadyExistsException("El nombre de usuario ya existe en la base de datos");
-            }
-            user.setUsername(userUpdateDTO.getUsername());
-        }
-
-        userRepository.save(user);
-
-        return modelMapper.map(user, UsersResponseDTO.class);
-    }
-
-    @Override
-    public void updatePasswordUser(String id, UsersUpdatePasswordDTO usersUpdatePasswordDTO) {
-        UserEntity user = userRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("No se ha encontrado al usuario mediante el ID."));
-
-        if (!passwordEncoder.matches(usersUpdatePasswordDTO.getLastPassword(), user.getPassword())) {
-            throw new BadCredentialsException("La contraseña actual es incorrecta.");
-        }
-
-        user.setPassword(passwordEncoder.encode(usersUpdatePasswordDTO.getNewPassword()));
-        userRepository.save(user);
-    }
-
-    @Override
-    public void deleteUser(String authorizationHeader, PasswordDTO password) {
-        String token =  authorizationHeader.replace("Bearer ", "");
-        String email =  jwtService.getEmailFromToken(token);
-        UserEntity user = userRepository.findByEmailAndIsDeletedFalse(email)
-                .orElseThrow(() -> new EntityNotFoundException("No se encontró al usuario con dicho correo."));
-
-        if (!passwordEncoder.matches(password.getPassword(), user.getPassword())) {
-            throw new BadCredentialsException("La contraseña actual es incorrecta.");
-        }
-
-        user.setDeleted(true);
-        userRepository.save(user);
-    }
-
-    @Override
-    public UsersResponseDTO getCurrentUser(String authorizationHeader) {
-        String token =  authorizationHeader.replace("Bearer ", "");
-        String email =  jwtService.getEmailFromToken(token);
-        UserEntity user = userRepository.findByEmailAndIsDeletedFalse(email)
-                .orElseThrow(() -> new EntityNotFoundException("No se encontró al usuario con dicho correo."));
-        return modelMapper.map(user, UsersResponseDTO.class);
+    public UsersResponseDTO getCurrentUser(String email) {
+        return modelMapper.map(findActiveByEmail(email), UsersResponseDTO.class);
     }
 
     @Override
@@ -154,51 +82,124 @@ public class UserServiceImpl implements IUserService {
         String emailClaim = profile.get("email") instanceof String value ? value : null;
         String verifiedEmail = emailClaim != null && !emailClaim.isBlank()
                 && Boolean.TRUE.equals(profile.get("email_verified"))
-                ? emailClaim.trim().toLowerCase(Locale.ROOT) : null;
+                ? normalize(emailClaim) : null;
 
         Optional<UserEntity> linkedUser = userRepository.findByOidcSubject(subject);
         if (linkedUser.isPresent()) {
             UserEntity user = linkedUser.get();
-            if (user.isDeleted()) throw new AccessDeniedException("La cuenta está desactivada.");
-            user = syncOidcProfile(user, profile, verifiedEmail);
-            return modelMapper.map(user, UsersResponseDTO.class);
+            if (user.isDeleted()) {
+                throw new AccessDeniedException("La cuenta está desactivada.");
+            }
+            return modelMapper.map(syncOidcProfile(user, profile, verifiedEmail), UsersResponseDTO.class);
         }
 
-        UserEntity user = verifiedEmail == null ? null : userRepository.findByEmail(verifiedEmail).orElse(null);
+        UserEntity user = verifiedEmail == null
+                ? null : userRepository.findByEmail(verifiedEmail).orElse(null);
         if (user != null && (user.isDeleted() || user.getOidcSubject() != null)) {
             throw new AccessDeniedException("La cuenta local no se puede vincular a esta identidad.");
         }
 
         if (user == null) {
-            String preferredUsername = profile.get("preferred_username") instanceof String value ? value : null;
-            String usernameBase = preferredUsername == null || preferredUsername.isBlank()
-                    ? (verifiedEmail == null ? "user-" + subject : verifiedEmail.substring(0, verifiedEmail.indexOf('@')))
-                    : preferredUsername;
+            if (verifiedEmail == null) {
+                throw new AccessDeniedException("Se requiere un correo OIDC verificado para crear la cuenta.");
+            }
+            String usernameBase = profile.get("preferred_username") instanceof String preferredUsername
+                    && !preferredUsername.isBlank()
+                    ? normalize(preferredUsername)
+                    : verifiedEmail.substring(0, verifiedEmail.indexOf('@'));
             String username = usernameBase;
             if (userRepository.existsByUsername(username)) {
                 username = usernameBase + "-" + UUID.randomUUID().toString().substring(0, 8);
             }
-            String fullName = profile.get("name") instanceof String value ? value : null;
-            String firstName = fullName == null || fullName.isBlank() ? username : fullName.trim().split("\\s+", 2)[0];
-            String lastName = fullName == null || fullName.isBlank() || !fullName.trim().contains(" ")
-                    ? "" : fullName.trim().substring(fullName.trim().indexOf(' ') + 1);
+            String fullName = profile.get("name") instanceof String name ? name.trim() : "";
+            String[] nameParts = fullName.isBlank() ? new String[]{username, ""}
+                    : fullName.split("\\s+", 2);
             user = UserEntity.builder()
                     .username(username)
-                    .firstName(firstName)
-                    .lastName(lastName)
+                    .firstName(nameParts[0])
+                    .lastName(nameParts.length > 1 ? nameParts[1] : "")
                     .email(verifiedEmail)
-                    .password(passwordEncoder.encode(UUID.randomUUID().toString() + UUID.randomUUID()))
+                    .password(passwordEncoder.encode(UUID.randomUUID() + UUID.randomUUID().toString()))
                     .build();
         }
 
         user.setOidcSubject(subject);
-        user = syncOidcProfile(user, profile, verifiedEmail);
-        return modelMapper.map(userRepository.save(user), UsersResponseDTO.class);
+        return modelMapper.map(
+                userRepository.save(syncOidcProfile(user, profile, verifiedEmail)),
+                UsersResponseDTO.class
+        );
+    }
+
+    @Override
+    public UsersResponseDTO updateUser(String email, UsersUpdateDTO userUpdateDTO) {
+        UserEntity user = findActiveByEmail(email);
+
+        if (userUpdateDTO.getFirstName() != null) {
+            user.setFirstName(requireText(userUpdateDTO.getFirstName(), "El nombre no puede estar vacío."));
+        }
+
+        if (userUpdateDTO.getLastName() != null) {
+            user.setLastName(requireText(userUpdateDTO.getLastName(), "El apellido no puede estar vacío."));
+        }
+
+        if (userUpdateDTO.getEmail() != null) {
+            String newEmail = normalize(userUpdateDTO.getEmail());
+            if (!newEmail.equals(user.getEmail())) {
+                if (userRepository.existsByEmailAndIsDeletedFalse(newEmail)) {
+                    throw new EntityAlreadyExistsException("El correo ya existe en la base de datos");
+                }
+                user.setEmail(newEmail);
+            }
+        }
+
+        if (userUpdateDTO.getUsername() != null) {
+            String newUsername = normalize(userUpdateDTO.getUsername());
+            if (!newUsername.equals(user.getUsername())) {
+                if (userRepository.existsByUsernameAndIsDeletedFalse(newUsername)) {
+                    throw new EntityAlreadyExistsException("El nombre de usuario ya existe en la base de datos");
+                }
+                user.setUsername(newUsername);
+            }
+        }
+
+        userRepository.save(user);
+
+        return modelMapper.map(user, UsersResponseDTO.class);
+    }
+
+    @Override
+    public void updatePasswordUser(String email, UsersUpdatePasswordDTO usersUpdatePasswordDTO) {
+        UserEntity user = findActiveByEmail(email);
+
+        if (!passwordEncoder.matches(usersUpdatePasswordDTO.getLastPassword(), user.getPassword())) {
+            throw new BadCredentialsException("La contraseña actual es incorrecta.");
+        }
+
+        user.setPassword(passwordEncoder.encode(usersUpdatePasswordDTO.getNewPassword()));
+        userRepository.save(user);
+    }
+
+    @Override
+    public void deleteUser(String email, PasswordDTO password) {
+        UserEntity user = findActiveByEmail(email);
+
+        if (!passwordEncoder.matches(password.getPassword(), user.getPassword())) {
+            throw new BadCredentialsException("La contraseña actual es incorrecta.");
+        }
+
+        user.setDeleted(true);
+        userRepository.save(user);
+    }
+
+    private UserEntity findActiveByEmail(String email) {
+        return userRepository.findByEmailAndIsDeletedFalse(email)
+                .orElseThrow(() -> new EntityNotFoundException("No se encontró al usuario con dicho correo."));
     }
 
     private UserEntity syncOidcProfile(UserEntity user, Map<String, Object> profile, String verifiedEmail) {
         boolean changed = false;
-        String preferredUsername = profile.get("preferred_username") instanceof String value ? value.trim() : null;
+        String preferredUsername = profile.get("preferred_username") instanceof String value
+                ? normalize(value) : null;
         if (preferredUsername != null && !preferredUsername.isBlank()
                 && !preferredUsername.equals(user.getUsername())
                 && !userRepository.existsByUsername(preferredUsername)) {
@@ -209,10 +210,9 @@ public class UserServiceImpl implements IUserService {
         String fullName = profile.get("name") instanceof String value ? value.trim() : null;
         if (fullName != null && !fullName.isBlank()) {
             String[] nameParts = fullName.split("\\s+", 2);
-            String firstName = nameParts[0];
             String lastName = nameParts.length > 1 ? nameParts[1] : "";
-            if (!firstName.equals(user.getFirstName()) || !lastName.equals(user.getLastName())) {
-                user.setFirstName(firstName);
+            if (!nameParts[0].equals(user.getFirstName()) || !lastName.equals(user.getLastName())) {
+                user.setFirstName(nameParts[0]);
                 user.setLastName(lastName);
                 changed = true;
             }
@@ -228,6 +228,17 @@ public class UserServiceImpl implements IUserService {
         return changed ? userRepository.save(user) : user;
     }
 
+    private static String normalize(String value) {
+        return value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String requireText(String value, String message) {
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            throw new InvalidFieldFormatException(message);
+        }
+        return trimmed;
+    }
 
     private boolean validateIfUserExistsBeforeSave(String email, String username) {
         if (email == null && username == null) {

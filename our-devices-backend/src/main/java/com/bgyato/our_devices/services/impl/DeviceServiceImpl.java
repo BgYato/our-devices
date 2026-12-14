@@ -23,12 +23,21 @@ import java.util.Set;
 public class DeviceServiceImpl implements IDeviceService {
 
     private static final Duration ONLINE_WINDOW = Duration.ofSeconds(90);
+    /**
+     * Los reportes en segundo plano del móvil los programa el sistema (cada 15 min como mínimo en
+     * Android, sin garantía en iOS), así que se aceptan durante más tiempo.
+     */
+    private static final Duration BACKGROUND_WINDOW = Duration.ofMinutes(45);
+    static final String STATUS_ONLINE = "online";
+    static final String STATUS_BACKGROUND = "background";
+    static final String STATUS_OFFLINE = "offline";
     private static final Set<String> DEVICE_TYPE_NAMES = Set.of("Escritorio", "Laptop", "Móvil");
 
     private final IDeviceRepository deviceRepository;
     private final IUserRepository userRepository;
     private final IDeviceTypeRepository deviceTypeRepository;
     private final IDeviceTelemetryRepository telemetryRepository;
+    private final DeviceHistoryService historyService;
 
     @Override
     @Transactional
@@ -91,44 +100,29 @@ public class DeviceServiceImpl implements IDeviceService {
         DeviceEntity device = findOwnedDevice(id, email);
         Instant now = Instant.now();
 
+        boolean background = Boolean.TRUE.equals(heartbeat.getBackground());
+        Instant previousLastSeen = device.getLastSeen() == null ? null : device.getLastSeen().toInstant();
+        String previousStatus = resolveStatus(device.isOnline(), device.isBackground(), previousLastSeen, now);
         device.setLastSeen(Date.from(now));
         device.setOnline(true);
+        device.setBackground(background);
         if (heartbeat.getIpAddress() != null && !heartbeat.getIpAddress().isBlank()) {
             device.setIpAddress(heartbeat.getIpAddress());
         }
-        device.setBatteryLevel(heartbeat.getBatteryLevel());
+        if (!background || heartbeat.getBatteryLevel() != null) {
+            device.setBatteryLevel(heartbeat.getBatteryLevel());
+        }
 
         DeviceTelemetryEntity telemetry = telemetryRepository.findByDevice_Id(id)
                 .orElseGet(() -> DeviceTelemetryEntity.builder().device(device).build());
-        telemetry.setBatteryLevel(heartbeat.getBatteryLevel());
-        telemetry.setCpuUsagePercent(heartbeat.getCpuUsagePercent());
-        telemetry.setMemoryUsagePercent(heartbeat.getMemoryUsagePercent());
-        telemetry.setFreeStorageMB(heartbeat.getFreeStorageMB());
-        telemetry.setTotalStorageMB(heartbeat.getTotalStorageMB());
-        telemetry.setTotalMemoryMB(heartbeat.getTotalMemoryMB());
-        telemetry.setNetworkType(heartbeat.getNetworkType());
-        telemetry.setAudioVolumePercent(heartbeat.getAudioVolumePercent());
-        telemetry.setAudioMuted(heartbeat.getAudioMuted());
-        if (heartbeat.getWifiSsidSharingEnabled() != null) {
-            telemetry.setWifiSsidSharingEnabled(heartbeat.getWifiSsidSharingEnabled());
-            telemetry.setWifiSsid(
-                    heartbeat.getWifiSsidSharingEnabled() ? heartbeat.getWifiSsid() : null);
+        if (background) {
+            applyBackgroundTelemetry(telemetry, heartbeat);
+        } else {
+            applyFullTelemetry(telemetry, heartbeat);
         }
-        if (heartbeat.getLocationSharingEnabled() != null) {
-            telemetry.setLocationSharingEnabled(heartbeat.getLocationSharingEnabled());
-            if (!heartbeat.getLocationSharingEnabled()) {
-                telemetry.setLatitude(null);
-                telemetry.setLongitude(null);
-                telemetry.setLocationAccuracyMeters(null);
-                telemetry.setLocationCapturedAt(null);
-            } else if (heartbeat.getLatitude() != null && heartbeat.getLongitude() != null) {
-                telemetry.setLatitude(heartbeat.getLatitude());
-                telemetry.setLongitude(heartbeat.getLongitude());
-                telemetry.setLocationAccuracyMeters(heartbeat.getLocationAccuracyMeters());
-                telemetry.setLocationCapturedAt(now);
-            }
-        }
+        applyLocation(telemetry, heartbeat, now);
         telemetry.setCapturedAt(now);
+        historyService.recordHeartbeat(device, previousStatus, previousLastSeen, heartbeat, telemetry, now);
         device.setTelemetry(telemetry);
         telemetryRepository.save(telemetry);
 
@@ -140,6 +134,8 @@ public class DeviceServiceImpl implements IDeviceService {
     public void disconnect(String id, String email) {
         DeviceEntity device = findOwnedDevice(id, email);
         device.setOnline(false);
+        device.setBackground(false);
+        historyService.recordDisconnect(device, Instant.now());
         deviceRepository.save(device);
     }
 
@@ -173,6 +169,74 @@ public class DeviceServiceImpl implements IDeviceService {
         device.setDeleted(true);
         device.setOnline(false);
         deviceRepository.save(device);
+    }
+
+    private void applyFullTelemetry(DeviceTelemetryEntity telemetry, DeviceHeartbeatDTO heartbeat) {
+        telemetry.setBatteryLevel(heartbeat.getBatteryLevel());
+        telemetry.setBatteryCharging(heartbeat.getBatteryCharging());
+        telemetry.setBatteryMinutesLeft(heartbeat.getBatteryMinutesLeft());
+        telemetry.setCpuUsagePercent(heartbeat.getCpuUsagePercent());
+        telemetry.setMemoryUsagePercent(heartbeat.getMemoryUsagePercent());
+        telemetry.setFreeStorageMB(heartbeat.getFreeStorageMB());
+        telemetry.setTotalStorageMB(heartbeat.getTotalStorageMB());
+        telemetry.setTotalMemoryMB(heartbeat.getTotalMemoryMB());
+        telemetry.setNetworkType(heartbeat.getNetworkType());
+        telemetry.setAudioVolumePercent(heartbeat.getAudioVolumePercent());
+        telemetry.setAudioMuted(heartbeat.getAudioMuted());
+        if (heartbeat.getWifiSsidSharingEnabled() != null) {
+            telemetry.setWifiSsidSharingEnabled(heartbeat.getWifiSsidSharingEnabled());
+            telemetry.setWifiSsid(
+                    heartbeat.getWifiSsidSharingEnabled() ? heartbeat.getWifiSsid() : null);
+        }
+    }
+
+    /**
+     * Reporte ligero: solo pisa lo que llega. Si el teléfono cambió de red, el SSID guardado ya
+     * no corresponde y se borra.
+     */
+    private void applyBackgroundTelemetry(DeviceTelemetryEntity telemetry, DeviceHeartbeatDTO heartbeat) {
+        if (heartbeat.getBatteryLevel() != null) {
+            telemetry.setBatteryLevel(heartbeat.getBatteryLevel());
+        }
+        if (heartbeat.getBatteryCharging() != null) {
+            telemetry.setBatteryCharging(heartbeat.getBatteryCharging());
+            telemetry.setBatteryMinutesLeft(heartbeat.getBatteryMinutesLeft());
+        }
+        if (heartbeat.getNetworkType() != null) {
+            if (!heartbeat.getNetworkType().equalsIgnoreCase(String.valueOf(telemetry.getNetworkType()))) {
+                telemetry.setWifiSsid(null);
+            }
+            telemetry.setNetworkType(heartbeat.getNetworkType());
+        }
+    }
+
+    private void applyLocation(DeviceTelemetryEntity telemetry, DeviceHeartbeatDTO heartbeat, Instant now) {
+        if (heartbeat.getLocationSharingEnabled() == null) {
+            return;
+        }
+        telemetry.setLocationSharingEnabled(heartbeat.getLocationSharingEnabled());
+        if (!heartbeat.getLocationSharingEnabled()) {
+            telemetry.setLatitude(null);
+            telemetry.setLongitude(null);
+            telemetry.setLocationAccuracyMeters(null);
+            telemetry.setLocationCapturedAt(null);
+        } else if (heartbeat.getLatitude() != null && heartbeat.getLongitude() != null) {
+            telemetry.setLatitude(heartbeat.getLatitude());
+            telemetry.setLongitude(heartbeat.getLongitude());
+            telemetry.setLocationAccuracyMeters(heartbeat.getLocationAccuracyMeters());
+            telemetry.setLocationCapturedAt(now);
+        }
+    }
+
+    static String resolveStatus(boolean flaggedOnline, boolean background, Instant lastSeen, Instant now) {
+        if (!flaggedOnline || lastSeen == null) {
+            return STATUS_OFFLINE;
+        }
+        Duration window = background ? BACKGROUND_WINDOW : ONLINE_WINDOW;
+        if (lastSeen.isBefore(now.minus(window))) {
+            return STATUS_OFFLINE;
+        }
+        return background ? STATUS_BACKGROUND : STATUS_ONLINE;
     }
 
     private DeviceEntity findOwnedDevice(String id, String email) {
@@ -226,9 +290,9 @@ public class DeviceServiceImpl implements IDeviceService {
 
     private DevicesResponseDTO mapToResponse(DeviceEntity device) {
         Instant lastSeen = device.getLastSeen() == null ? null : device.getLastSeen().toInstant();
-        boolean online = device.isOnline()
-                && lastSeen != null
-                && !lastSeen.isBefore(Instant.now().minus(ONLINE_WINDOW));
+        String status = resolveStatus(device.isOnline(), device.isBackground(), lastSeen, Instant.now());
+        // isOnline sigue significando "alcanzable": también es true en segundo plano; status lo distingue.
+        boolean online = !STATUS_OFFLINE.equals(status);
 
         DeviceTelemetryResponseDTO telemetry = device.getTelemetry() == null
                 ? null
@@ -249,7 +313,9 @@ public class DeviceServiceImpl implements IDeviceService {
                         device.getTelemetry().getLocationAccuracyMeters(),
                         device.getTelemetry().getLocationCapturedAt(),
                         device.getTelemetry().getLocationSharingEnabled(),
-                        device.getTelemetry().getCapturedAt());
+                        device.getTelemetry().getCapturedAt(),
+                        device.getTelemetry().getBatteryCharging(),
+                        device.getTelemetry().getBatteryMinutesLeft());
 
         return new DevicesResponseDTO(
                 device.getId(),
@@ -266,7 +332,7 @@ public class DeviceServiceImpl implements IDeviceService {
                 device.getBatteryLevel(),
                 online,
                 lastSeen == null ? null : DateTimeFormatter.ISO_INSTANT.format(lastSeen),
-                online ? "online" : "offline",
+                status,
                 telemetry);
     }
 }

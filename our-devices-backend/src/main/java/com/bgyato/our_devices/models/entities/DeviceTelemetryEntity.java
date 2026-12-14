@@ -23,6 +23,8 @@ public class DeviceTelemetryEntity {
     private DeviceEntity device;
 
     private Integer batteryLevel;
+    private Boolean batteryCharging;
+    private Integer batteryMinutesLeft;
     private Double cpuUsagePercent;
     private Double memoryUsagePercent;
     private Long freeStorageMB;
@@ -41,4 +43,6 @@ public class DeviceTelemetryEntity {
     private Instant locationCapturedAt;
     private Boolean locationSharingEnabled;
     private Instant capturedAt;
+    /** Hora de la última muestra guardada en el historial (una cada pocos minutos). */
+    private Instant lastSampleAt;
 }

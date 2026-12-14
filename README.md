@@ -11,17 +11,19 @@
   - Heartbeat del agente con estado calculado por el servidor y telemetría más reciente.
   - Endpoints seguros y documentados.
 - **Cliente de escritorio (Python + PyQt6):**
-  - Interfaz gráfica de usuario (GUI).
-  - Autenticación y consulta de dispositivos.
-  - Servicio en segundo plano que reporta métricas cada 30 segundos sin bloquear la interfaz.
+  - Panel centrado en «Este equipo»: estado del envío, último reporte, qué se comparte y métricas.
+  - Agente en segundo plano que reporta cada 30 segundos con una credencial propia del equipo,
+    así sigue funcionando aunque la sesión del usuario (24 h) expire.
+  - Bandeja del sistema con pausa del envío, inicio automático con el sistema y registros en archivo.
 - **Frontend web (React/Vite):**
   - Dashboard interactivo para visualizar dispositivos.
-  - Login seguro y acceso por roles.
+  - Inicio de sesión centralizado y acceso por roles mediante Cuenta bgyato (OIDC).
   - Consumo directo de la API backend.
-- **App móvil (Expo Go):**
-  - Registro e inicio de sesión con la misma API.
+- **App móvil (Expo / React Native):**
+  - Inicio de sesión con Cuenta bgyato mediante OIDC/PKCE.
   - Registro automático del teléfono y sincronización del estado de dispositivos.
   - Estado en línea, métricas y mapa con ubicaciones compartidas por dispositivo.
+  - Reporte opcional en segundo plano (modo ahorro o con ubicación) con credencial propia del teléfono.
 
 ---
 
@@ -44,8 +46,9 @@ our-devices/
 │   ├── package.json
 │   └── ...
 │
-├── our-devices-mobile/    # App móvil Expo Go (React Native + TypeScript)
-│   ├── App.tsx
+├── our-devices-mobile/    # App móvil Expo (React Native + TypeScript)
+│   ├── app.json / eas.json
+│   ├── modules/            # módulo nativo device-metrics
 │   ├── src/
 │   └── ...
 │
@@ -75,24 +78,34 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
    [Convert]::ToBase64String($bytes)
    ```
 
-   Copia el resultado en `JWT_KEY`. No compartas ni subas `.env` al repositorio: contiene secretos.
-4. Construye e inicia la aplicación:
+   Copia el resultado en `JWT_KEY`. La API no arranca si falta o tiene menos de 32 bytes. Genera otra contraseña distinta para `MYSQL_PASSWORD`: es la del usuario `MYSQL_USER` con el que se conecta la API (en lugar de `root`). Si quieres administrar el catálogo de tipos de dispositivo, pon tu correo en `APP_ADMIN_EMAILS`. No compartas ni subas `.env` al repositorio: contiene secretos.
+4. Asegúrate de que el proyecto central `cloudflare-tunnel` esté iniciado: crea la red externa
+   `cloudflare-tunnel` que comparten los proyectos publicados. Luego construye e inicia OurDevices:
 
    ```powershell
    docker compose up --build -d
    ```
 
-   La web queda disponible localmente en `http://localhost:8081`. MySQL y la API solo son accesibles dentro de la red de Docker; Nginx publica y reenvía las rutas de API necesarias. Para usar el cliente de escritorio en este mismo equipo, cambia `api_url` en `our-devices-client/config.json` a `http://localhost:8081`.
-5. Para publicar la web, crea un túnel en Cloudflare Zero Trust y copia su token en `CLOUDFLARE_TUNNEL_TOKEN` dentro de `.env`. En la configuración del túnel, agrega un **Public Hostname** para tu dominio y configura el servicio de origen como `http://frontend:80`. Este nombre funciona porque `cloudflared` y `frontend` comparten la red de Compose.
-6. Inicia también el servicio del túnel:
+   La web queda disponible localmente en `http://localhost:8081`. MySQL y la API solo son accesibles dentro de la red de Docker; Nginx publica y reenvía las rutas de API necesarias. Si el 8081 está ocupado, define `WEB_PORT` en `.env` (por ejemplo `WEB_PORT=8082`) y ajusta la URL de `docker` en `environments.local.json` (ver [Ambientes](#-ambientes-y-direcciones)). Para usar el cliente de escritorio contra esta instalación, elige **Docker local** en su selector de servidor.
+5. El túnel se administra por separado desde el proyecto central `cloudflare-tunnel`. Su token permanece únicamente en el `.env` de ese proyecto; OurDevices no necesita copiarlo ni iniciar otro `cloudflared`. En Cloudflare Zero Trust, configura el **Public Hostname** de OurDevices con el origen `http://ourdevices-frontend:80`. El servicio `frontend` se conecta a la red externa central con ese alias; la API y MySQL permanecen en la red privada de OurDevices.
 
-   ```powershell
-   docker compose --profile tunnel up --build -d
-   ```
+   Tu dominio servirá la web y la API bajo el mismo origen, usando HTTPS administrado por Cloudflare. Pon `https://tu-dominio` en el ambiente `production` de `environments.json`: lo usan el ejecutable del cliente y los builds de la app móvil, así llaman a la API aunque estén fuera de tu red. No configures un hostname público que apunte directamente a MySQL ni publiques el puerto 8080.
 
-   Tu dominio servirá la web y la API bajo el mismo origen, usando HTTPS administrado por Cloudflare. Configura `api_url` del cliente de escritorio y `EXPO_PUBLIC_API_URL` de la app móvil con `https://tu-dominio`; así podrán llamar a la API aunque estén fuera de tu red. No configures un hostname público que apunte directamente a MySQL ni publiques el puerto 8080.
+#### Actualizar una instalación existente
 
-Para detener los contenedores, usa `docker compose down`. Los datos sobreviven en el volumen `mysql_data`; para eliminarlos permanentemente habría que borrar también ese volumen.
+- **Usuario de MySQL:** MySQL solo crea `MYSQL_USER` cuando inicializa un volumen vacío. Si `mysql_data` ya existe y agregas `MYSQL_USER`/`MYSQL_PASSWORD` al `.env`, crea el usuario a mano antes de reiniciar la API (sin esas variables la API sigue usando `root`):
+
+  ```powershell
+  docker compose exec db mysql -uroot -p -e "CREATE USER 'our_devices'@'%' IDENTIFIED BY 'la-misma-MYSQL_PASSWORD'; GRANT ALL PRIVILEGES ON our_devices.* TO 'our_devices'@'%';"
+  docker compose up -d backend
+  ```
+
+- **Clave JWT:** la API ya no tiene clave de respaldo en el código. Si alguna vez corrió sin `JWT_KEY`, genera una nueva; todas las sesiones anteriores se cierran.
+- **Cuenta bgyato:** web, escritorio y móvil usan OIDC con Authorization Code + PKCE. Los datos de perfil y las credenciales se administran desde Cuenta bgyato.
+- **Endpoints de cuenta local:** las rutas `PUT /users/me`, `PUT /users/me/password` y `DELETE /users/me` solo están disponibles para sesiones locales heredadas; las sesiones OIDC no pueden modificar contraseñas desde OurDevices.
+- **Límite de intentos local:** tras 5 contraseñas incorrectas para una cuenta (o 20 desde una misma IP) en 15 minutos, `/auth/login` responde `429` hasta que pase la ventana.
+
+Para detener los contenedores de OurDevices, usa `docker compose down`. Esto no detiene el túnel central ni elimina la red externa. Los datos sobreviven en el volumen `mysql_data`; para eliminarlos permanentemente habría que borrar también ese volumen.
 
 ### 🧰 Panel de desarrollo y Docker en Windows
 
@@ -108,9 +121,9 @@ Si la política de ejecución de PowerShell bloquea el script, puedes permitirlo
 powershell -ExecutionPolicy Bypass -File .\admin.ps1
 ```
 
-La opción **Desarrollo local** abre ventanas separadas para el backend y el frontend. El backend usa la conexión local que ya está en `our-devices-backend/src/main/resources/application.yml` (`localhost:3306`, base `our_devices`, usuario `root`); asegúrate de que tu MySQL de Windows esté iniciado y que las credenciales coincidan. El frontend usa `http://localhost:8080` como API y queda en `http://localhost:5173`. Este modo no usa ni modifica la base de datos del volumen Docker.
+La opción **Desarrollo local** abre ventanas separadas para el backend y el frontend. El backend toma `JWT_KEY` (y `APP_ADMIN_EMAILS`, si existe) del `.env` de la raíz y no se inicia sin ella. El backend usa la conexión local que ya está en `our-devices-backend/src/main/resources/application.yml` (`localhost:3306`, base `our_devices`, usuario `root`); asegúrate de que tu MySQL de Windows esté iniciado y que las credenciales coincidan. El frontend usa `http://localhost:8080` como API y queda en `http://localhost:5173`. Este modo no usa ni modifica la base de datos del volumen Docker.
 
-Las demás opciones permiten iniciar, reconstruir, reiniciar, consultar logs o detener los contenedores. La opción de Cloudflare requiere el token en `CLOUDFLARE_TUNNEL_TOKEN` dentro del `.env` de la raíz. Detener Docker conserva `mysql_data`; no uses `docker compose down -v` salvo que quieras borrar permanentemente la base de datos de Docker.
+Las demás opciones permiten iniciar, reconstruir, reiniciar, consultar logs o detener los contenedores de OurDevices. El túnel central se administra desde su propio proyecto y no se detiene desde este panel. Detener Docker conserva `mysql_data`; no uses `docker compose down -v` salvo que quieras borrar permanentemente la base de datos de Docker.
 
 ### 💻 Cliente de escritorio
 ```bash
@@ -121,7 +134,24 @@ pip install -r requirements.txt
 python main.py
 ```
 
-El panel permite buscar dispositivos, revisar su estado y telemetría, y abrir en OpenStreetMap la última ubicación compartida. En Windows, el volumen de salida se reporta automáticamente; activa **Compartir el nombre de la red Wi-Fi** si también quieres enviar el SSID (nunca la contraseña). Puedes desactivarlo en cualquier momento. Activa **Al cerrar, mantener en segundo plano** para ocultar la ventana en la bandeja del sistema y continuar enviando telemetría; usa **Abrir panel** para restaurarla o **Salir de OurDevices** para detener la sincronización y cerrar el cliente.
+La ventana muestra primero **Este equipo**: si está enviando su estado, cuándo fue el último reporte, qué comparte (ubicación y nombre de la red Wi-Fi) y sus métricas. A la derecha aparecen **Mis otros dispositivos**, con un acceso a su detalle en la web. El servidor sale de `environments.json`: desde el código usa `local` y el ejecutable empaquetado usa `production`. Se cambia en **Configuración → Avanzado → Cambiar servidor…**, o en el login con el enlace **Cambiar** junto al servidor, entre los ambientes o una URL personalizada, con un botón para probar la conexión. Cambiar de servidor cierra la sesión y desvincula el equipo. **En el ejecutable el selector está oculto** para los usuarios finales: se muestra al abrirlo con la variable `OURDEVICES_ADVANCED=1` (en Windows, `set OURDEVICES_ADVANCED=1` y luego `OurDevices.exe` desde esa consola). La variable `OURDEVICES_ENV` elige el ambiente al arrancar; `OURDEVICES_API_URL` y `OURDEVICES_WEB_URL` fijan una dirección y bloquean el selector.
+
+Al iniciar sesión, el cliente vincula el equipo con la cuenta y recibe una **credencial propia del equipo** (`POST /devices/{id}/agent-token`). El agente reporta con ella (`Authorization: Device …`), que solo permite enviar el estado de ese equipo; por eso sigue funcionando aunque la sesión del usuario expire. Cerrar sesión o eliminar el equipo desde la web anula la credencial. Por defecto, cerrar la ventana deja el agente en la **bandeja del sistema**; desde allí se puede pausar el envío, abrir el panel web o salir. En **Configuración** se gestionan la privacidad, el inicio automático con el sistema (arranca solo en la bandeja con `--background`) y el uso en segundo plano, y se puede abrir la carpeta de registros. Abrir la app una segunda vez muestra la ventana ya abierta.
+
+#### 📦 Generar el ejecutable
+```bash
+cd our-devices-client
+venv\Scripts\activate            # Linux/macOS: source venv/bin/activate
+pip install -r requirements-build.txt
+python build.py
+```
+O, en Windows, la opción **8** de `admin.ps1`, que crea el entorno si falta, instala lo necesario y abre la carpeta del resultado.
+
+`build.py` usa PyInstaller y deja en `our-devices-client/dist/`:
+- la carpeta `OurDevices/` con `OurDevices.exe` (sin consola, con el icono de la app) y `environments.json` al lado;
+- un `.zip` listo para entregar, por ejemplo `OurDevices-1.1.0-windows-amd64.zip`.
+
+Antes de comprimir, el script ejecuta el ejecutable con `--self-test`: comprueba que tiene sus archivos y que apunta a producción, sin abrir ventanas. El ejecutable se genera para el sistema donde corres el script: el `.exe` se genera en Windows. La versión sale de `version.py`; súbela antes de cada entrega. `build/` y `dist/` están en `.gitignore`.
 
 ### 🌐 Frontend
 ```bash
@@ -130,31 +160,142 @@ npm install
 npm run dev
 ```
 
-### 📱 App móvil (Expo Go)
+### 📱 App móvil (Expo + development build)
+
+#### 1. Instalar y configurar
 ```bash
 cd our-devices-mobile
 npm install
 ```
 
-Copia `.env.example` a `.env` y cambia `EXPO_PUBLIC_API_URL` por la dirección LAN del equipo donde corre el backend, por ejemplo `http://192.168.1.50:8080` (en Windows puedes consultar la IPv4 Wi-Fi con `ipconfig`). El teléfono y el computador deben estar en la misma red; `localhost` en el teléfono apunta al teléfono, no al computador. Permite el puerto 8080 en el firewall si es necesario.
+Sin `.env`, la app usa el ambiente de `environments.json` indicado por `APP_ENV` (por defecto `production`). Para probar contra tu PC, copia `.env.example` a `.env` y pon en `EXPO_PUBLIC_API_URL` la dirección LAN del equipo donde corre el backend, por ejemplo `http://192.168.1.50:8081` para la web de Docker (en Windows consulta la IPv4 Wi-Fi con `ipconfig`; en Linux, `ip -4 addr`). El teléfono y el computador deben estar en la misma red; `localhost` en el teléfono apunta al teléfono, no al computador. Permite el puerto 8080 en el firewall si es necesario. Para usar el backend público, pon `https://ourdevices.bgyato.com`.
 
-Con el backend iniciado, ejecuta para abrir el proyecto con Expo Go:
+#### 2. Desarrollo diario
 ```bash
-npm start
+npm start              # inicia Metro; abre la app OurDevices (development build) en el teléfono
+npm run typecheck      # revisión de tipos (tsc --noEmit)
+npm run lint           # ESLint (expo lint)
+npx expo-doctor        # diagnostica dependencias y configuración
+npx expo install <paquete>   # SIEMPRE así para agregar paquetes: elige la versión compatible con el SDK
+npx expo install --fix       # corrige versiones incompatibles con el SDK
 ```
-`npm start` con Expo Go permite trabajar en la app, pero Expo Go no puede cargar el módulo nativo propio de OurDevices para leer el SSID y el volumen del teléfono. Para probarlo necesitas un **development build**: una app de desarrollo instalable, compilada para OurDevices e incluyendo ese módulo nativo (no es Expo Go ni la versión final de tienda).
+Corre `typecheck` y `lint` antes de cada commit. Si Metro muestra datos viejos, reinícialo limpiando la caché con `npx expo start --clear`.
 
-Para evitar problemas del compilador nativo CMake/Ninja en Windows, puedes crear builds de Android en los servidores de EAS. El proyecto ya incluye su ID de EAS y perfiles de compilación. El perfil `development` incluye herramientas de desarrollo y sirve para conectarse a Metro; por eso su APK puede ser grande. Para instalar y usar la app normalmente, el perfil `preview` genera un APK de tipo release, más pequeño y sin cliente de desarrollo. Usa ese perfil para probar cambios nativos como el nuevo mapa con WebView:
+> **Expo Go ya no es suficiente.** La app usa un módulo nativo propio (SSID y volumen), mapa con WebView y tareas en segundo plano (`expo-task-manager`, `expo-background-task`, ubicación en segundo plano). Nada de eso funciona en Expo Go: necesitas un **development build**, una app instalable compilada para OurDevices.
+
+#### 3. ¿Cuándo hay que generar un build nuevo?
+Solo los cambios en **JavaScript/TypeScript** (`src/`) se ven al instante con `npm start` en un development build. Genera e instala un build nuevo cuando cambies algo **nativo**:
+- agregaste o actualizaste un paquete con código nativo (`npx expo install ...`);
+- cambiaste `app.json` (permisos, plugins, nombre, icono, versión);
+- cambiaste `modules/device-metrics` (Kotlin/Swift);
+- actualizaste el SDK de Expo.
+
+Los APK `preview` y `production` no se conectan a Metro, así que **cualquier** cambio (incluso solo JS) requiere un build nuevo para verse en ellos.
+
+#### 4. Compilar en la nube con EAS (recomendado)
+EAS compila en los servidores de Expo, sin Android Studio ni Xcode. El proyecto ya incluye su ID de EAS y tres perfiles en `eas.json`.
+
+**Con el script** (Windows, Linux y macOS), o con la opción **9** de `admin.ps1`:
+```bash
+cd our-devices-mobile
+npm run build:android                          # perfil preview: APK para usar la app
+npm run build:android -- development           # APK con cliente de desarrollo (Metro)
+npm run build:android -- production            # AAB para Google Play
+npm run build:android -- preview --install     # espera el APK, lo descarga a dist/ y lo instala por USB
+npm run build:android -- preview --dry-run     # solo revisa y muestra qué compilaría
+```
+Antes de compilar, el script revisa tipos y lint, inicia sesión en EAS si hace falta, muestra la URL de la API que quedará dentro de la app (la de `environments.json`, ignorando tu `.env`) y avisa de cambios sin commit, que EAS también incluye. Luego pide confirmación. Otras opciones: `--skip-checks`, `--yes` y `npm run build:ios`. `--install` necesita `adb` y un solo teléfono con la depuración USB activada; no sirve con `production` (un `.aab` no se instala directo). El **primer** build, que crea la clave de firma, hazlo sin `--install`: ese paso es interactivo.
+
+**Con los comandos de EAS directamente:**
+
+| Perfil | Genera | Para qué |
+|---|---|---|
+| `development` | APK con cliente de desarrollo | Programar: se conecta a Metro (`npm start`). APK más grande. |
+| `preview` | APK release | Instalar y usar la app normalmente. Sin Metro. |
+| `production` | Android App Bundle (`.aab`) | Publicar en Google Play. |
+
+Linux/macOS:
+```bash
+cd our-devices-mobile
+npx eas-cli@latest login                                            # una sola vez
+npx eas-cli@latest build --platform android --profile development   # build de desarrollo
+npx eas-cli@latest build --platform android --profile preview       # APK para uso normal
+npx eas-cli@latest build --platform android --profile production    # AAB para Play Store
+npx eas-cli@latest build:list --platform android --limit 5          # builds recientes y sus enlaces
+```
+
+Windows (PowerShell), con una caché de npm aparte para evitar errores de permisos:
 ```powershell
+cd our-devices-mobile
 $easCache = Join-Path $env:TEMP 'ourdevices-eas-npm-cache'
-npm exec --yes --cache="$easCache" --package=eas-cli@27.5.0 -- eas login
-npm exec --yes --cache="$easCache" --package=eas-cli@27.5.0 -- eas build --platform android --profile preview
+npm exec --yes --cache="$easCache" --package=eas-cli@latest -- eas login
+npm exec --yes --cache="$easCache" --package=eas-cli@latest -- eas build --platform android --profile development
+npm exec --yes --cache="$easCache" --package=eas-cli@latest -- eas build --platform android --profile preview
 ```
-La URL de API para los builds EAS se define en `eas.json` como `https://ourdevices.bgyato.com`, por lo que el archivo `.env` local no se sube ni es necesario para la compilación en la nube. Cámbiala allí si el backend público tiene otra URL. La primera compilación puede pedir confirmar la configuración de credenciales Android; permite que EAS genere una clave de firma si todavía no tienes una. Cuando finalice, instala el APK desde el enlace del build. El perfil `development` sigue disponible si necesitas depurar: ejecuta `npm start` en el computador y abre OurDevices instalada en el teléfono; ambos deben poder conectarse a Metro. Si Android no permite instalar el APK `preview` encima de la versión `development` por una diferencia de firma, desinstala la anterior primero; eso borra los datos locales de la app, pero no los datos de tu cuenta en el servidor. Para compilación local con Android Studio/SDK también están disponibles `npm install` y `npm run android`. El perfil `production` genera un Android App Bundle para publicación, que permite distribuir instalaciones optimizadas por dispositivo. En iOS EAS compila en la nube, pero la instalación en dispositivos y el entitlement Wi-Fi requieren configurar las credenciales de Apple.
 
-La app permite iniciar sesión o crear una cuenta, registra este teléfono como tipo **Móvil** y envía batería, memoria RAM total y almacenamiento disponible/total cada 30 segundos mientras está abierta en primer plano. La lista muestra cada dispositivo de forma compacta y permite desplegar sus detalles; los equipos en línea aparecen primero. **Ajustes → Privacidad y permisos** reúne las opciones independientes para compartir la ubicación y el nombre de red Wi-Fi; el nombre SSID nunca incluye la contraseña. La app reporta también el tipo de conexión y, en un development build, el volumen de salida. La ubicación se actualiza mientras la app está abierta y se elimina del servidor al desactivarla. El permiso de ubicación que el sistema exige para leer el SSID no activa el envío de coordenadas. En Android, “Wi-Fi” indica el tipo de conexión; el nombre solo se reporta si activas compartir SSID, concedes permiso de ubicación y mantienes encendido el servicio de ubicación del teléfono. El sistema también puede ocultarlo; en ese caso se verá “nombre no disponible”. Expo Go sigue sirviendo para el resto de la app, aunque el SSID y el volumen nativos aparecerán como “Sin datos”. Expo Go puede suspender la app en segundo plano; el backend la considera offline si deja de recibir heartbeat durante 90 segundos. CPU y uso de memoria no están disponibles de forma fiable en Expo Go. Android e iOS no proporcionan a una app normal la dirección MAC física fiable del teléfono; Android puede devolver una MAC aleatoria o enmascarada y iOS restringe ese dato. El mapa móvil usa OpenStreetMap y necesita conexión a internet; no requiere clave de Google Maps. Como utiliza WebView nativo, después de incorporar este cambio hay que generar e instalar un nuevo development build.
+- Cada perfil de `eas.json` solo fija `APP_ENV` (hoy los tres usan `production`); la URL sale de `environments.json`, que EAS sube junto con el repositorio. El `.env` local está en `.gitignore`, así que no se sube ni afecta los builds en la nube. Revisa qué URL quedará con `APP_ENV=production npx expo config --type public`.
+- La primera compilación puede pedir configurar las credenciales de Android: deja que EAS genere la clave de firma. Usa siempre la misma cuenta de EAS, o los APK nuevos no se podrán instalar encima de los anteriores.
+- La versión del build se gestiona en EAS (`appVersionSource: remote`); no hace falta subir `versionCode` a mano.
+- Para iOS: `npx eas-cli@latest build --platform ios --profile development`. Requiere una cuenta de Apple Developer; el entitlement de Wi-Fi y la ubicación «Siempre» necesitan un dispositivo físico.
 
-Los dispositivos se registran automáticamente desde el cliente de escritorio o la app móvil al iniciar sesión; la web no permite crear registros manuales. En la web, la portada presenta tarjetas compactas y de tamaño uniforme, con las conexiones activas primero; **Ver detalles** abre el mapa y las métricas y especificaciones que el equipo realmente reportó. **Mapa general** reúne en un mapa interactivo de OpenStreetMap las últimas ubicaciones compartidas por tus dispositivos, con la hora de cada reporte y acceso a sus datos individuales. Los campos sin datos y los valores marcadores de hardware desconocido se ocultan. En el cliente de escritorio, abre **Configuración** para gestionar el uso en segundo plano y activar por separado **Compartir ubicación de este PC** y **Compartir el nombre de la red Wi-Fi**; compartir datos está desactivado por defecto. La ubicación solicita permiso a Windows y solo se consulta cuando está activada. La precisión real depende de los servicios de ubicación y sensores disponibles en el equipo, por lo que un PC sin GPS puede reportar una zona aproximada. En otras plataformas de escritorio la ubicación nativa aún no está disponible.
+#### 5. Instalar el build en el teléfono
+Al terminar, EAS muestra un enlace y un código QR: ábrelo desde el teléfono, descarga el APK e instálalo (Android pedirá permitir instalaciones desde el navegador). Con el teléfono conectado por USB y la depuración USB activada también puedes:
+```bash
+adb install -r ruta/al/archivo.apk     # -r reemplaza la versión instalada conservando los datos
+adb uninstall com.bgyato.ourdevicesmobile   # si la firma no coincide (borra los datos locales, no los de tu cuenta)
+```
+Si Android no deja instalar `preview` encima de `development` (o al revés) por diferencia de firma, desinstala la anterior primero.
+
+Con un build `development` instalado: ejecuta `npm start` en el computador y abre **OurDevices** en el teléfono; si no encuentra Metro automáticamente, escanea el QR de la terminal o escribe la URL que muestra (`http://<IP-del-PC>:8081`). Ambos deben estar en la misma red.
+
+#### 6. Compilar localmente (opcional)
+Requiere Android Studio con el SDK de Android y el JDK que indique la [guía de entorno de Expo](https://docs.expo.dev/get-started/set-up-your-environment/). Genera las carpetas nativas `android/` e `ios/` (no se versionan ni se editan a mano: se regeneran desde `app.json`):
+```bash
+npm run android                          # = npx expo run:android, compila e instala en el teléfono/emulador
+npx expo prebuild --clean                # regenera android/ e ios/ tras cambiar app.json o plugins
+```
+En Windows, el compilador nativo CMake/Ninja puede fallar; en ese caso usa EAS.
+
+#### 7. Reporte en segundo plano
+En **Ajustes → Segundo plano** se elige cómo reporta el teléfono con la app cerrada:
+- **Solo con la app abierta:** reporta cada 30 s en primer plano; al minimizarla aparece *Desconectado*.
+- **Ahorro:** el sistema despierta la app cada 15 minutos o más para enviar batería y tipo de red. Sin notificación. Aparece como *Segundo plano*.
+- **Ubicación en segundo plano:** además envía la ubicación aproximada al moverse ~200 m. Requiere *Compartir ubicación* y el permiso «Permitir todo el tiempo»; en Android muestra una notificación fija.
+
+Las tareas usan una credencial propia del teléfono (`POST /devices/{id}/agent-token`), así que siguen funcionando aunque la sesión de 24 h expire; cerrar sesión las detiene y revoca la credencial. Para probarlas:
+- Usa un teléfono real (los emuladores y simuladores no las ejecutan de forma fiable).
+- Para forzar la tarea periódica sin esperar 15 min (solo en builds `development`), llama temporalmente a `BackgroundTask.triggerTaskWorkerForTestingAsync()` desde la app.
+- Para ver los registros de las tareas en Android: `adb logcat | grep -i -E "ourdevices|ReactNativeJS"`.
+- Fabricantes con ahorro de batería agresivo (Xiaomi, Samsung, Huawei, Oppo) retrasan o cancelan estas tareas: en los ajustes del teléfono quita la optimización de batería para OurDevices.
+- Si se publica en Google Play o App Store, la ubicación en segundo plano exige una declaración y justificación ante la tienda.
+
+#### Qué reporta la app
+La app permite iniciar sesión o crear una cuenta, registra este teléfono como tipo **Móvil** y envía batería, memoria RAM total y almacenamiento disponible/total cada 30 segundos mientras está abierta en primer plano. La lista muestra cada dispositivo de forma compacta y permite desplegar sus detalles; los equipos activos aparecen primero. **Ajustes → Privacidad y permisos** reúne las opciones independientes para compartir la ubicación y el nombre de red Wi-Fi; el nombre SSID nunca incluye la contraseña. La app reporta también el tipo de conexión y el volumen de salida. La ubicación se elimina del servidor al desactivarla. El permiso de ubicación que el sistema exige para leer el SSID no activa el envío de coordenadas. En Android, “Wi-Fi” indica el tipo de conexión; el nombre solo se reporta si activas compartir SSID, concedes permiso de ubicación y mantienes encendido el servicio de ubicación del teléfono. El sistema también puede ocultarlo; en ese caso se verá “nombre no disponible”. En segundo plano solo se envían batería, tipo de red y ubicación; el servidor conserva el resto de métricas del último reporte completo. CPU y uso de memoria no están disponibles de forma fiable en móviles. Android e iOS no proporcionan a una app normal la dirección MAC física fiable del teléfono; Android puede devolver una MAC aleatoria o enmascarada y iOS restringe ese dato. El mapa móvil usa OpenStreetMap y necesita conexión a internet; no requiere clave de Google Maps.
+
+Los dispositivos se registran automáticamente desde el cliente de escritorio o la app móvil al iniciar sesión; la web no permite crear registros manuales. En la web, la portada presenta tarjetas compactas y de tamaño uniforme, con las conexiones activas primero; **Ver detalles** abre el mapa y las métricas y especificaciones que el equipo realmente reportó. **Mapa general** reúne en un mapa interactivo de OpenStreetMap las últimas ubicaciones compartidas por tus dispositivos, con la hora de cada reporte y acceso a sus datos individuales. Los campos sin datos y los valores marcadores de hardware desconocido se ocultan. En el cliente de escritorio, abre **Configuración** para gestionar el uso en segundo plano y activar por separado **Compartir la ubicación de este equipo** y **Compartir el nombre de la red Wi-Fi**; compartir datos está desactivado por defecto. La ubicación solicita permiso a Windows y solo se consulta cuando está activada. La precisión real depende de los servicios de ubicación y sensores disponibles en el equipo, por lo que un PC sin GPS puede reportar una zona aproximada. En otras plataformas de escritorio la ubicación nativa aún no está disponible.
+
+---
+
+## ⚡ Comandos esenciales
+
+| Tarea | Comando |
+|---|---|
+| Levantar API + MySQL + web | `docker compose up --build -d` |
+| Redesplegar solo la API tras cambios | `docker compose up --build -d backend` |
+| Ver logs de la API | `docker compose logs -f backend` |
+| Tests del backend (sin Java local) | `docker run --rm -v "$PWD/our-devices-backend":/src -v "$HOME/.m2":/root/.m2 -w /src maven:3.9.9-eclipse-temurin-21 mvn -B test` |
+| Web en desarrollo / build | `cd our-devices-frontend && npm run dev` · `npm run build` |
+| Móvil en desarrollo | `cd our-devices-mobile && npm start` |
+| Revisar el móvil | `npm run typecheck && npm run lint` |
+| Build móvil de desarrollo | `npm run build:android -- development` |
+| APK para uso normal | `npm run build:android` (añade `-- preview --install` para instalarlo por USB) |
+| Bundle para Play Store | `npm run build:android -- production` |
+| Instalar un APK por USB | `adb install -r archivo.apk` |
+| Ejecutable del cliente de escritorio | `cd our-devices-client && python build.py` (con el venv activo y `requirements-build.txt`) |
+| Cliente apuntando a Docker local | `OURDEVICES_ENV=docker python main.py` |
+| Web en desarrollo contra Docker | `API_ENV=docker npm run dev` |
+
+El test `contextLoads` del backend necesita una base MySQL accesible; los demás corren sin base de datos.
 
 ---
 
@@ -162,20 +303,58 @@ Los dispositivos se registran automáticamente desde el cliente de escritorio o 
 1. Inicia primero el **backend** (API).
 2. Abre el **frontend** en el navegador (`http://localhost:5173`).
 3. Corre el **cliente de escritorio** en paralelo (`python main.py`).
-4. Inicia sesión con Cuenta bgyato y comienza a gestionar dispositivos 🚀.
+4. Inicia sesión en web, escritorio o móvil con **Cuenta bgyato** y comienza a gestionar dispositivos 🚀.
 
-La web y el cliente de escritorio usan Cuenta bgyato. El cliente nativo abre el navegador y recibe el callback local con PKCE.
+El cliente web y los clientes nativos usan Authorization Code + PKCE; no guardan contraseñas de Cuenta bgyato. Para desarrollo, registra en la aplicación OIDC los redirect URI web y de escritorio que aparecen en sus configuraciones, además de `com.bgyato.ourdevicesmobile://oidc/callback` y `com.bgyato.ourdevicesmobile://oidc/logout` para móvil. Los redirect URI nativos usan un esquema reverse-DNS y deben registrarse de forma exacta.
 
 ---
 
 ## 🛠️ Configuración
-Cada módulo tiene su propio archivo de configuración:
-- **Backend:** variables de entorno (`.yml`).
-- **Cliente:** `config.json` con URL base y endpoints.
-- **Frontend:** `.env` con `VITE_API_URL`, `VITE_OIDC_ISSUER` y `VITE_OIDC_CLIENT_ID`.
-- **Auth:** `OIDC_ISSUER`, `OIDC_AUDIENCE` y `OIDC_JWKS_URI`.
 
-En Auth registra Our Devices como cliente público con Authorization Code + PKCE (S256). Añade como URI de retorno `https://ourdevices.bgyato.com/oidc/callback`, `http://localhost:5173/oidc/callback` y `http://127.0.0.1:8765/oidc/callback`; como URI de salida `https://ourdevices.bgyato.com/login` y `http://localhost:5173/login`. Configura el mismo `client_id` en `our-devices-client/config.json`.
+### 🌍 Ambientes y direcciones
+Las direcciones de cada ambiente están en **un solo archivo**, `environments.json` (raíz del repositorio):
+
+| Ambiente | Para qué | API | Web |
+|---|---|---|---|
+| `production` | Ejecutable del cliente y builds de la app móvil | `https://ourdevices.bgyato.com` | igual |
+| `docker` | La instalación con Docker Compose en tu equipo | `http://localhost:8081` | igual |
+| `local` | Backend con Maven (8080) y web con Vite (5173) | `http://localhost:8080` | `http://localhost:5173` |
+
+En Docker y producción la web y la API comparten origen (nginx reenvía la API), por eso ambas URL son iguales.
+
+Quién lo usa y cómo elige el ambiente:
+- **Cliente de escritorio:** selector en Configuración → Avanzado (o en el login). Por defecto `local` desde el código y `production` empaquetado; `OURDEVICES_ENV` lo cambia al arrancar.
+- **App móvil:** `APP_ENV` (cada perfil de `eas.json` lo fija); `EXPO_PUBLIC_API_URL` en `.env` lo reemplaza para desarrollo.
+- **Web:** en Docker y producción usa el mismo origen, no necesita nada. En desarrollo, el proxy de Vite apunta al ambiente `local`; `API_ENV=docker npm run dev` usa otro y `API_PROXY_TARGET` fija una dirección.
+- **Docker Compose:** el puerto de la web sale de `WEB_PORT` en `.env` (por defecto 8081) y los orígenes CORS de `APP_CORS_ALLOWED_ORIGINS`.
+
+**Ajustes de un solo equipo:** crea `environments.local.json` junto a `environments.json` con solo lo que cambia; está en `.gitignore`. Por ejemplo, si tu Docker usa otro puerto:
+```json
+{ "docker": { "api_url": "http://localhost:8082", "web_url": "http://localhost:8082" } }
+```
+Al empaquetar el cliente, `build.py` copia `environments.json` junto al ejecutable; se puede editar allí sin recompilar.
+
+### 📈 Monitoreo desde el panel de servicios
+El panel de servicios (`panel-servicios`) comparte con la web la red `cloudflare-tunnel`, así que consulta OurDevices por la red interna de Docker (`http://ourdevices-frontend`), sin pasar por Cloudflare:
+
+| Endpoint | Acceso | Para qué |
+|---|---|---|
+| `GET /actuator/health` | público, sin detalles | `{"status":"UP"}` si la API y MySQL responden; 503 si no. |
+| `GET /internal/stats` | red interna + `APP_STATS_TOKEN` | Conteos agregados: usuarios, dispositivos (total, en línea, segundo plano, reportaron en 1 h / 24 h, batería baja, por tipo) y hora del último reporte. Sin nombres, correos ni ubicaciones. |
+| `GET /internal/reports-health` | red interna + `APP_STATS_TOKEN` | 200 mientras algún dispositivo reporte; **503** si nadie reporta hace más de `APP_STATS_MAX_SILENCE_MINUTES` (180 por defecto). Sin dispositivos responde 200 (`NO_DEVICES`). |
+
+La credencial va en la cabecera `X-Stats-Token` o en `?token=`. Sin `APP_STATS_TOKEN`, o con una incorrecta, `/internal/*` responde 404. nginx además devuelve 404 a cualquier petición a `/internal/` que llegue por Cloudflare (trae `CF-Connecting-IP`) y no registra esas peticiones en el log de acceso.
+
+Configuración en el panel:
+1. Genera la credencial (`openssl rand -hex 32`). Ponla en `APP_STATS_TOKEN` (en el `.env` de OurDevices) y en `OURDEVICES_STATS_TOKEN` (en el del panel), y reinicia ambos.
+2. En el `.env` del panel: `OURDEVICES_STATS_URL=http://ourdevices-frontend/internal/stats`. Esto activa la tarjeta «OurDevices» del resumen.
+3. Crea dos servicios HTTP en el panel:
+   - **OurDevices API:** `http://ourdevices-frontend/actuator/health`, palabra clave `UP`.
+   - **OurDevices reportes:** `http://ourdevices-frontend/internal/reports-health?token=<credencial>`. Avisa cuando los dispositivos dejan de reportar, aunque la web siga arriba.
+
+### Otros archivos
+- **Backend:** variables de entorno (`application.yml`).
+- **Cliente:** `config.json` solo con los endpoints de la API.
 
 ---
 
@@ -184,7 +363,7 @@ En Auth registra Our Devices como cliente público con Authorization Code + PKCE
 - **Frontend web** → interfaz principal para usuarios.
 - **Cliente de escritorio** → ejecuta actualizaciones en segundo plano y muestra datos básicos.
 
-El agente reporta a `POST /devices/{id}/heartbeat`; el servidor registra la hora de recepción y marca el dispositivo offline si no recibe señales durante 90 segundos. El agente también intenta reportar su desconexión al cerrar. `GET /devices/me` devuelve los equipos de la cuenta autenticada y cada respuesta incluye el último snapshot de batería, CPU, memoria, almacenamiento, red y volumen de salida. El SSID de Wi-Fi solo se conserva si el dispositivo activa expresamente esa opción; al desactivarla, el servidor borra el nombre previamente almacenado. Se conserva solo el último snapshot, sin histórico. El backend determina el propietario a partir de la cuenta autenticada, no de un `userId` enviado por el cliente, y todas las operaciones sobre dispositivos, especificaciones y logs verifican esa propiedad.
+El agente reporta a `POST /devices/{id}/heartbeat`; el servidor registra la hora de recepción y marca el dispositivo offline si no recibe señales durante 90 segundos. Los reportes en segundo plano del móvil (`"background": true`) dejan el dispositivo en estado `background` (*Segundo plano*) durante 45 minutos y solo actualizan batería, red y ubicación. El agente también intenta reportar su desconexión al cerrar. `GET /devices/me` devuelve los equipos de la cuenta autenticada y cada respuesta incluye el último snapshot de batería, CPU, memoria, almacenamiento, red y volumen de salida. El SSID de Wi-Fi solo se conserva si el dispositivo activa expresamente esa opción; al desactivarla, el servidor borra el nombre previamente almacenado. Además del último snapshot, el servidor guarda un **historial**: una muestra de batería, CPU, memoria y almacenamiento libre cada 5 minutos (se conserva 30 días) y las **sesiones de conexión** de cada dispositivo (cuándo empezó a reportar y cuándo avisó la desconexión o dejó de enviar señales; se conservan 90 días). Ambos se consultan con `GET /devices/{id}/history?hours=24` (máximo 720) y la web los muestra en el detalle del dispositivo. Una tarea diaria (3:30) borra lo que superó la retención. El backend determina el propietario a partir de la cuenta autenticada, no de un `userId` enviado por el cliente, y todas las operaciones sobre dispositivos, especificaciones y logs verifican esa propiedad.
 
 ---
 

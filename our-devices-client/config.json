@@ -1,19 +1,22 @@
 {
-  "api_url": "https://ourdevices.bgyato.com",
+  "endpoints": {
+    "login": "/auth/login",
+    "me": "/users/me",
+    "devices_me": "/devices/me",
+    "get_device": "/devices/{deviceId}",
+    "update_device": "/devices",
+    "register_device": "/devices",
+    "agent_token": "/devices/{deviceId}/agent-token",
+    "heartbeat_device": "/devices/{deviceId}/heartbeat",
+    "disconnect_device": "/devices/{deviceId}/disconnect",
+    "get_specs": "/device-specs/{deviceId}",
+    "register_specs": "/device-specs"
+  },
   "oidc": {
     "issuer": "https://auth.bgyato.com",
     "client_id": "our-devices-521d4b",
     "redirect_uri": "http://127.0.0.1:8765/oidc/callback",
     "post_logout_redirect_uri": "https://ourdevices.bgyato.com/login"
-  },
-  "endpoints": {
-    "me": "/users/me",
-    "devices_by_user": "/devices/by-user",
-    "heartbeat_device": "/devices/{deviceId}/heartbeat",
-    "disconnect_device": "/devices/{deviceId}/disconnect",
-    "get_specs": "/device-specs/{deviceId}",
-    "register_device": "/devices",
-    "register_specs": "/device-specs"
   },
   "app_name": "OurDevices"
 }

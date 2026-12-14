@@ -27,4 +27,6 @@ public class DeviceTelemetryResponseDTO {
     private Instant locationCapturedAt;
     private Boolean locationSharingEnabled;
     private Instant capturedAt;
+    private Boolean batteryCharging;
+    private Integer batteryMinutesLeft;
 }

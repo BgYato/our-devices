@@ -11,53 +11,55 @@ const axiosInstance = axios.create({
 const publicRoutes = [
   { method: "ANY", path: /^\/auth\/.*/ },
   { method: "POST", path: "/users" },
-  { method: "GET", path: /^\/users\/validate\/.+$/ },
-  { method: "POST", path: "/users/resend-validation" },
 ];
 
 const isPublicRoute = (config) => {
   const method = config.method?.toUpperCase();
-  const url = config.url?.replace(/^https?:\/\/[^/]+/, "");
+  const url = config.url?.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
 
   return publicRoutes.some((route) => {
     const methodMatches = route.method === "ANY" || route.method === method;
     const pathMatches =
-      typeof route.path === "string"
-        ? route.path === url
-        : route.path.test(url);
+      typeof route.path === "string" ? route.path === url : route.path.test(url);
     return methodMatches && pathMatches;
   });
 };
 
 let isRedirecting = false;
 
-axiosInstance.interceptors.request.use(
-  async (config) => {
-    if (isPublicRoute(config)) return config;
+axiosInstance.interceptors.request.use(async (config) => {
+  if (isPublicRoute(config)) return config;
 
-    const user = await userManager.getUser();
-    if (!user || user.expired || !user.access_token) {
+  const user = await userManager.getUser();
+  if (!user || user.expired || !user.access_token) {
+    if (!isRedirecting) {
+      isRedirecting = true;
+      if (user?.expired) await userManager.removeUser();
+      window.location.assign("/login");
+    }
+    return Promise.reject(new axios.CanceledError("La sesión expiró."));
+  }
+
+  config.headers.Authorization = `Bearer ${user.access_token}`;
+  return config;
+});
+
+axiosInstance.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    if (
+      error.response?.status === 401 &&
+      error.config &&
+      !isPublicRoute(error.config)
+    ) {
       if (!isRedirecting) {
         isRedirecting = true;
-        if (user?.expired) await userManager.removeUser();
+        await userManager.removeUser();
         window.location.assign("/login");
       }
-      return config;
     }
-
-    config.headers.Authorization = `Bearer ${user.access_token}`;
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-axiosInstance.interceptors.response.use(undefined, async (error) => {
-  if (error.response?.status === 401 && !isRedirecting) {
-    isRedirecting = true;
-    await userManager.removeUser();
-    window.location.assign("/login");
+    return Promise.reject(error);
   }
-  return Promise.reject(error);
-});
+);
 
 export default axiosInstance;

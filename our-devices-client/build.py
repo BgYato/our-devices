@@ -1,0 +1,152 @@
+"""
+Empaqueta el cliente de escritorio con PyInstaller: genera el ejecutable OurDevices (OurDevices.exe
+en Windows) en dist/OurDevices/ y un .zip listo para distribuir.
+
+Uso, con el entorno virtual del cliente activo:
+    pip install -r requirements-build.txt
+    python build.py
+
+PyInstaller no compila para otro sistema: el .exe de Windows se genera en Windows y el binario
+de Linux, en Linux.
+
+El ejecutable usa el ambiente «production» de environments.json y oculta el selector de servidor
+(se muestra con la variable OURDEVICES_ADVANCED=1). environments.json se copia junto al
+ejecutable, así se puede revisar o ajustar sin recompilar.
+"""
+
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+CLIENT_DIR = Path(__file__).resolve().parent
+REPO_DIR = CLIENT_DIR.parent
+BUILD_DIR = CLIENT_DIR / "build"
+DIST_DIR = CLIENT_DIR / "dist"
+APP_NAME = "OurDevices"
+_qt_app = None
+IS_WINDOWS = platform.system() == "Windows"
+
+
+def fail(message: str) -> None:
+    print(f"\n✗ {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def check_requirements() -> None:
+    if sys.prefix == sys.base_prefix:
+        fail(
+            "Ejecuta este script con el entorno virtual del cliente activo, para no empaquetar ni "
+            "instalar nada en el Python del sistema:\n"
+            "  python -m venv venv\n"
+            "  venv\\Scripts\\activate   (Windows)  |  source venv/bin/activate   (Linux/macOS)\n"
+            "  pip install -r requirements-build.txt"
+        )
+    try:
+        import PyInstaller  # noqa: F401
+        import PyQt6  # noqa: F401
+    except ImportError as error:
+        fail(f"Falta una dependencia ({error.name}). Instala: pip install -r requirements-build.txt")
+    if not (REPO_DIR / "environments.json").exists():
+        fail("No se encontró environments.json en la raíz del repositorio.")
+
+
+def app_version() -> str:
+    namespace: dict = {}
+    exec((CLIENT_DIR / "version.py").read_text(encoding="utf-8"), namespace)
+    return namespace["APP_VERSION"]
+
+
+def make_icon() -> Path | None:
+    """Genera el icono del ejecutable con el mismo dibujo de la app (ui/branding.py)."""
+    if not IS_WINDOWS:
+        return None  # PyInstaller solo aplica el icono en Windows (y en macOS, con .icns)
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    sys.path.insert(0, str(CLIENT_DIR))
+    from PyQt6.QtGui import QImageWriter
+    from PyQt6.QtWidgets import QApplication
+
+    from ui.branding import brand_pixmap
+
+    global _qt_app  # debe seguir viva mientras se dibuja el icono
+    _qt_app = QApplication.instance() or QApplication([])
+    BUILD_DIR.mkdir(exist_ok=True)
+    supported = {bytes(fmt).decode() for fmt in QImageWriter.supportedImageFormats()}
+    suffix = "ico" if IS_WINDOWS and "ico" in supported else "png"
+    if IS_WINDOWS and suffix != "ico":
+        print("  (Qt no puede escribir .ico en este equipo: el ejecutable usará el icono por defecto)")
+        return None
+    path = BUILD_DIR / f"icon.{suffix}"
+    if not brand_pixmap(256).save(str(path), suffix.upper()):
+        print("  (no se pudo generar el icono; se usará el de por defecto)")
+        return None
+    return path
+
+
+def run_pyinstaller(icon: Path | None) -> Path:
+    separator = os.pathsep
+    args = [
+        sys.executable, "-m", "PyInstaller", str(CLIENT_DIR / "main.py"),
+        "--name", APP_NAME,
+        "--windowed",  # sin consola
+        "--onedir",  # arranca más rápido que --onefile y da menos falsos positivos de antivirus
+        "--noconfirm", "--clean",
+        "--distpath", str(DIST_DIR),
+        "--workpath", str(BUILD_DIR / "pyinstaller"),
+        "--specpath", str(BUILD_DIR),
+        "--add-data", f"{CLIENT_DIR / 'config.json'}{separator}.",
+        "--add-data", f"{CLIENT_DIR / 'assets'}{separator}assets",
+        "--add-data", f"{REPO_DIR / 'environments.json'}{separator}.",
+    ]
+    if icon:
+        args += ["--icon", str(icon)]
+    if IS_WINDOWS:
+        # Se importan dentro de funciones o con import_module: PyInstaller no los ve solo.
+        args += [
+            "--hidden-import", "pycaw.pycaw",
+            "--collect-submodules", "winrt.windows.devices.geolocation",
+            "--hidden-import", "wmi",
+        ]
+    print("→ PyInstaller…")
+    subprocess.run(args, check=True, cwd=CLIENT_DIR)
+    app_dir = DIST_DIR / APP_NAME
+    # Copia editable junto al ejecutable: tiene prioridad sobre la que va dentro del paquete.
+    shutil.copy2(REPO_DIR / "environments.json", app_dir / "environments.json")
+    return app_dir
+
+
+def self_test(app_dir: Path) -> None:
+    executable = app_dir / (f"{APP_NAME}.exe" if IS_WINDOWS else APP_NAME)
+    print(f"→ Probando {executable.name} --self-test…")
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    env.pop("OURDEVICES_ADVANCED", None)
+    env.pop("OURDEVICES_API_URL", None)
+    env.pop("OURDEVICES_ENV", None)
+    result = subprocess.run([str(executable), "--self-test"], env=env, capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        fail(f"El ejecutable no pasó la prueba (código {result.returncode}).\n{result.stdout}\n{result.stderr}")
+    print(f"  {result.stdout.strip() or 'OK'}")
+
+
+def make_zip(app_dir: Path, version: str) -> Path:
+    system = {"Windows": "windows", "Darwin": "macos"}.get(platform.system(), "linux")
+    archive = DIST_DIR / f"{APP_NAME}-{version}-{system}-{platform.machine().lower()}"
+    print("→ Comprimiendo…")
+    return Path(shutil.make_archive(str(archive), "zip", root_dir=DIST_DIR, base_dir=app_dir.name))
+
+
+def main() -> None:
+    check_requirements()
+    version = app_version()
+    print(f"Empaquetando {APP_NAME} {version} para {platform.system()}…")
+    icon = make_icon()
+    app_dir = run_pyinstaller(icon)
+    self_test(app_dir)
+    archive = make_zip(app_dir, version)
+    print(f"\n✓ Listo.\n  Carpeta: {app_dir}\n  Zip:     {archive}")
+
+
+if __name__ == "__main__":
+    main()

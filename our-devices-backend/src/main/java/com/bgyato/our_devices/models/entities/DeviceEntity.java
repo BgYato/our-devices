@@ -56,12 +56,20 @@ public class DeviceEntity {
     @Column(name = "device_password")
     private String devicePassword;
 
+    // SHA-256 de la credencial del agente de este equipo (nunca se guarda la credencial en claro).
+    @Column(name = "agent_token_hash", length = 64, unique = true)
+    private String agentTokenHash;
+
     // 🔹 Estado y métricas
     @Column(name = "battery_level")
     private Integer batteryLevel;
 
     @Column(name = "is_online", columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean isOnline;
+
+    // El último reporte vino de una tarea en segundo plano (móvil): se considera activo más tiempo.
+    @Column(name = "is_background", columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private boolean isBackground;
 
     @Column(name = "is_deleted", columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean isDeleted = false;

@@ -12,15 +12,15 @@ public interface IUserRepository extends JpaRepository<UserEntity, String> {
     // Buscar por email
     Optional<UserEntity> findByEmailAndIsDeletedFalse(String email);
 
+    Optional<UserEntity> findByEmail(String email);
+
+    Optional<UserEntity> findByOidcSubject(String oidcSubject);
+
     // Buscar por username (opcional si decides usarlo)
     Optional<UserEntity> findByUsernameAndIsDeletedFalse(String username);
 
     // Buscar por id
     Optional<UserEntity> findByIdAndIsDeletedFalse(String id);
-
-    Optional<UserEntity> findByOidcSubject(String oidcSubject);
-
-    Optional<UserEntity> findByEmail(String email);
 
     // Verificar existencia por email
     boolean existsByEmailOrUsernameAndIsDeletedFalse(String email, String username);
@@ -30,4 +30,6 @@ public interface IUserRepository extends JpaRepository<UserEntity, String> {
     boolean existsByUsernameAndIsDeletedFalse(String username);
 
     boolean existsByUsername(String username);
+
+    long countByIsDeletedFalse();
 }

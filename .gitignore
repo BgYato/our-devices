@@ -1,1 +1,3 @@
 .env
+# Ajustes de ambientes de un solo equipo (ver environments.json)
+environments.local.json

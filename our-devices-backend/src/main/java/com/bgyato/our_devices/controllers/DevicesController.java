@@ -1,9 +1,13 @@
 package com.bgyato.our_devices.controllers;
 
+import com.bgyato.our_devices.models.dto.device.AgentTokenResponseDTO;
+import com.bgyato.our_devices.security.DeviceAgentTokenService;
 import com.bgyato.our_devices.models.dto.device.DevicesCreateDTO;
 import com.bgyato.our_devices.models.dto.device.DevicesResponseDTO;
 import com.bgyato.our_devices.models.dto.device.DevicesUpdateDTO;
 import com.bgyato.our_devices.models.dto.device.DeviceHeartbeatDTO;
+import com.bgyato.our_devices.models.dto.device.DeviceHistoryResponseDTO;
+import com.bgyato.our_devices.services.impl.DeviceHistoryService;
 import com.bgyato.our_devices.services.interfaces.IDeviceService;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
@@ -21,16 +25,18 @@ import java.util.List;
 public class DevicesController {
 
     private final IDeviceService deviceService;
+    private final DeviceAgentTokenService agentTokenService;
+    private final DeviceHistoryService historyService;
 
     @PostMapping("")
-    public ResponseEntity<DevicesResponseDTO> saveDevice(@RequestBody DevicesCreateDTO devicesCreateDTO,
+    public ResponseEntity<DevicesResponseDTO> saveDevice(@Valid @RequestBody DevicesCreateDTO devicesCreateDTO,
                                                          @AuthenticationPrincipal UserDetails user) {
         return ResponseEntity.status(HttpStatus.CREATED).body(deviceService.saveDevice(devicesCreateDTO, user.getUsername()));
     }
 
     @PutMapping("")
     public ResponseEntity<DevicesResponseDTO> updateDevice(@RequestParam String id,
-                                                           @RequestBody DevicesUpdateDTO devicesUpdateDTO,
+                                                           @Valid @RequestBody DevicesUpdateDTO devicesUpdateDTO,
                                                            @AuthenticationPrincipal UserDetails user) {
         return ResponseEntity.ok(deviceService.updateDevice(devicesUpdateDTO, id, user.getUsername()));
     }
@@ -64,6 +70,32 @@ public class DevicesController {
                                                         @Valid @RequestBody DeviceHeartbeatDTO heartbeat,
                                                         @AuthenticationPrincipal UserDetails user) {
         return ResponseEntity.ok(deviceService.heartbeat(heartbeat, id, user.getUsername()));
+    }
+
+    /**
+     * Emite la credencial del agente de escritorio para este equipo (invalida la anterior).
+     * Requiere la sesión del usuario: la propia credencial del agente no puede llamar aquí.
+     */
+    @PostMapping("/{id}/agent-token")
+    public ResponseEntity<AgentTokenResponseDTO> issueAgentToken(@PathVariable String id,
+                                                                 @AuthenticationPrincipal UserDetails user) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(new AgentTokenResponseDTO(agentTokenService.issue(id, user.getUsername())));
+    }
+
+    @DeleteMapping("/{id}/agent-token")
+    public ResponseEntity<Void> revokeAgentToken(@PathVariable String id,
+                                                 @AuthenticationPrincipal UserDetails user) {
+        agentTokenService.revoke(id, user.getUsername());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Métricas (una muestra cada 5 min) y sesiones de conexión de las últimas `hours` horas (máx. 30 días). */
+    @GetMapping("/{id}/history")
+    public ResponseEntity<DeviceHistoryResponseDTO> getHistory(@PathVariable String id,
+                                                               @RequestParam(defaultValue = "24") int hours,
+                                                               @AuthenticationPrincipal UserDetails user) {
+        return ResponseEntity.ok(historyService.getHistory(id, user.getUsername(), hours));
     }
 
     @PostMapping("/{id}/disconnect")

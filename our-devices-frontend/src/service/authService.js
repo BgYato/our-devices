@@ -1,5 +1,5 @@
-import { userManager } from "../config/oidc";
 import axiosInstance from "../config/axiosConfig";
+import { userManager } from "../config/oidc";
 
 export const getCurrentUser = async () => {
   try {
@@ -11,3 +11,12 @@ export const getCurrentUser = async () => {
 };
 
 export const logout = () => userManager.signoutRedirect();
+
+export const updateProfile = async (changes) => {
+  try {
+    const response = await axiosInstance.put("/users/me", changes);
+    return response.data;
+  } catch (error) {
+    throw error.response?.data || { description: "No se pudieron guardar tus datos." };
+  }
+};

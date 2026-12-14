@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
+
 from services.api import ApiClient
 
 
@@ -20,14 +21,18 @@ class AuthService:
         issuer = self.oidc["issuer"].rstrip("/")
         client_id = self.oidc["client_id"]
         redirect_uri = self.oidc["redirect_uri"]
-        discovery = requests.get(f"{issuer}/.well-known/openid-configuration", timeout=15)
+        discovery = requests.get(
+            f"{issuer}/.well-known/openid-configuration", timeout=15
+        )
         discovery.raise_for_status()
         metadata = discovery.json()
         if metadata.get("issuer", "").rstrip("/") != issuer:
             raise ValueError("El issuer de discovery no coincide con la configuración.")
 
         verifier = secrets.token_urlsafe(64)
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode()).digest()
+        ).rstrip(b"=").decode()
         state = secrets.token_urlsafe(32)
         callback = {}
         callback_received = False
@@ -45,7 +50,9 @@ class AuthService:
                 if query.get("state", [""])[0] != state:
                     callback["error"] = "La validación de estado OIDC no coincide."
                 elif query.get("error"):
-                    callback["error"] = query.get("error_description", query["error"])[0]
+                    callback["error"] = query.get(
+                        "error_description", query["error"]
+                    )[0]
                 else:
                     callback["code"] = query.get("code", [""])[0]
 
@@ -60,7 +67,7 @@ class AuthService:
             def log_message(self, _format, *_args):
                 return
 
-        verifier_params = {
+        parameters = {
             "response_type": "code",
             "client_id": client_id,
             "redirect_uri": redirect_uri,
@@ -69,12 +76,20 @@ class AuthService:
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         }
-        authorization_url = f"{metadata['authorization_endpoint']}?{urlencode(verifier_params)}"
+        authorization_url = (
+            f"{metadata['authorization_endpoint']}?{urlencode(parameters)}"
+        )
         callback_url = urlparse(redirect_uri)
-        if callback_url.scheme != "http" or callback_url.hostname not in {"localhost", "127.0.0.1"} or not callback_url.port:
-            raise ValueError("El callback de escritorio debe usar HTTP en localhost con un puerto fijo.")
-        callback_port = callback_url.port
-        with HTTPServer(("127.0.0.1", callback_port), CallbackHandler) as server:
+        if (
+            callback_url.scheme != "http"
+            or callback_url.hostname not in {"localhost", "127.0.0.1"}
+            or not callback_url.port
+        ):
+            raise ValueError(
+                "El callback de escritorio debe usar HTTP en localhost con un puerto fijo."
+            )
+
+        with HTTPServer(("127.0.0.1", callback_url.port), CallbackHandler) as server:
             server.timeout = 1
             if not webbrowser.open(authorization_url):
                 raise RuntimeError("No se pudo abrir el navegador para autenticarte.")
@@ -87,13 +102,17 @@ class AuthService:
         if callback.get("error"):
             raise RuntimeError(callback["error"])
 
-        response = requests.post(metadata["token_endpoint"], data={
-            "grant_type": "authorization_code",
-            "client_id": client_id,
-            "code": callback.get("code"),
-            "redirect_uri": redirect_uri,
-            "code_verifier": verifier,
-        }, timeout=15)
+        response = requests.post(
+            metadata["token_endpoint"],
+            data={
+                "grant_type": "authorization_code",
+                "client_id": client_id,
+                "code": callback.get("code"),
+                "redirect_uri": redirect_uri,
+                "code_verifier": verifier,
+            },
+            timeout=15,
+        )
         response.raise_for_status()
         token = response.json().get("access_token")
         if not token:
@@ -103,14 +122,12 @@ class AuthService:
         return token
 
     def me(self) -> dict:
-        """
-        Usa el JWT ya guardado en ApiClient y obtiene la info del usuario.
-        """
         return self.api.get(self.endpoints["me"])
 
     def logout(self) -> None:
-        logout_url = f"{self.oidc['issuer'].rstrip('/')}/oauth/logout?{urlencode({
-            'client_id': self.oidc['client_id'],
-            'post_logout_redirect_uri': self.oidc['post_logout_redirect_uri'],
-        })}"
-        webbrowser.open(logout_url)
+        logout_url = (
+            f"{self.oidc['issuer'].rstrip('/')}/oauth/logout?"
+            f"{urlencode({'client_id': self.oidc['client_id'], 'post_logout_redirect_uri': self.oidc['post_logout_redirect_uri']})}"
+        )
+        if not webbrowser.open(logout_url):
+            raise RuntimeError("No se pudo abrir el navegador para cerrar sesión.")

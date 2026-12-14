@@ -9,6 +9,8 @@ import {
   useState,
 } from "react";
 import { ApiError, apiRequest } from "./api";
+import { disableBackgroundReporting } from "./background/control";
+import { authenticateWithOidc, endOidcSession } from "./oidc";
 import { User } from "./types";
 
 const TOKEN_KEY = "ourdevices.auth-token";
@@ -18,15 +20,8 @@ type SessionContextValue = {
   user: User | null;
   loading: boolean;
   restoreError: string;
-  signIn: (identifier: string, password: string) => Promise<void>;
-  register: (data: {
-    firstName: string;
-    lastName: string;
-    username: string;
-    email: string;
-    password: string;
-  }) => Promise<void>;
-  signOut: () => Promise<void>;
+  signIn: () => Promise<void>;
+  signOut: (endCentralSession?: boolean) => Promise<void>;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -37,42 +32,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [restoreError, setRestoreError] = useState("");
 
-  const saveLogin = useCallback(async (identifier: string, password: string) => {
-    const response = await apiRequest<{ token: string; user: User }>("/auth/login", {
-      method: "POST",
-      body: { identifier, password },
-    });
-    await SecureStore.setItemAsync(TOKEN_KEY, response.token);
-    setToken(response.token);
-    setUser(response.user);
+  const signIn = useCallback(async () => {
+    const accessToken = await authenticateWithOidc();
+    const currentUser = await apiRequest<User>("/users/me", { token: accessToken });
+    await SecureStore.setItemAsync(TOKEN_KEY, accessToken);
+    setToken(accessToken);
+    setUser(currentUser);
   }, []);
 
-  const signIn = useCallback(
-    async (identifier: string, password: string) => {
-      await saveLogin(identifier.trim(), password);
-    },
-    [saveLogin],
-  );
-
-  const register = useCallback(
-    async (data: {
-      firstName: string;
-      lastName: string;
-      username: string;
-      email: string;
-      password: string;
-    }) => {
-      await apiRequest("/users", { method: "POST", body: data });
-      await saveLogin(data.email, data.password);
-    },
-    [saveLogin],
-  );
-
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (endCentralSession = false) => {
+    // Al cerrar sesión el teléfono deja de reportar también en segundo plano.
+    await disableBackgroundReporting(token).catch((error: unknown) => {
+      console.warn("No se pudo detener el reporte en segundo plano:", error);
+    });
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null);
     setUser(null);
-  }, []);
+    if (endCentralSession) {
+      try {
+        await endOidcSession();
+      } catch (error) {
+        console.warn("No se pudo cerrar la sesión de Cuenta bgyato en el navegador:", error);
+      }
+    }
+  }, [token]);
 
   useEffect(() => {
     let active = true;
@@ -104,8 +87,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ token, user, loading, restoreError, signIn, register, signOut }),
-    [token, user, loading, restoreError, signIn, register, signOut],
+    () => ({ token, user, loading, restoreError, signIn, signOut }),
+    [token, user, loading, restoreError, signIn, signOut],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

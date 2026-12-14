@@ -5,6 +5,7 @@ import com.bgyato.our_devices.models.dto.AuthRequest;
 import com.bgyato.our_devices.models.dto.AuthResponse;
 import com.bgyato.our_devices.models.entities.UserEntity;
 import com.bgyato.our_devices.repositories.IUserRepository;
+import com.bgyato.our_devices.security.LoginAttemptService;
 import com.bgyato.our_devices.services.interfaces.IAuthService;
 import com.bgyato.our_devices.services.interfaces.IUserService;
 import lombok.RequiredArgsConstructor;
@@ -12,7 +13,6 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -27,12 +27,13 @@ public class AuthServiceImpl implements IAuthService {
     private final IUserService userService;
     private final JwtServiceImpl jwtServiceImpl;
     private final IUserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final LoginAttemptService loginAttemptService;
 
 
     @Override
-    public AuthResponse login(AuthRequest loginRequest) {
+    public AuthResponse login(AuthRequest loginRequest, String clientIp) {
         String identifier = loginRequest.getIdentifier().trim();
+        loginAttemptService.checkAllowed(identifier, clientIp);
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(
@@ -41,8 +42,11 @@ public class AuthServiceImpl implements IAuthService {
                     )
             );
         } catch (AuthenticationException ex) {
+            loginAttemptService.recordFailure(identifier, clientIp);
             throw new BadCredentialsException("Usuario o contraseña incorrectos.");
         }
+
+        loginAttemptService.recordSuccess(identifier);
 
         String normalizedIdentifier = identifier.toLowerCase(Locale.ROOT);
         UserEntity userEntity = normalizedIdentifier.contains("@")

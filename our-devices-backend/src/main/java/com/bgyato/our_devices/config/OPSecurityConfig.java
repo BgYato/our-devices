@@ -1,8 +1,10 @@
 package com.bgyato.our_devices.config;
 
+import com.bgyato.our_devices.filter.DeviceTokenAuthenticationFilter;
 import com.bgyato.our_devices.filter.JwtAuthenticationFilter;
 import com.bgyato.our_devices.models.entities.OidcLogoutEntity;
 import com.bgyato.our_devices.repositories.IOidcLogoutRepository;
+import com.bgyato.our_devices.security.SecurityErrorResponder;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,6 +15,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -33,19 +36,20 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 
-import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-
 
 @Configuration
 @RequiredArgsConstructor
 public class OPSecurityConfig {
 
     private static final String BACKCHANNEL_EVENT = "http://schemas.openid.net/event/backchannel-logout";
+
+    private final DeviceTokenAuthenticationFilter deviceTokenAuthenticationFilter;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final AuthenticationProvider authProvider;
+    private final SecurityErrorResponder securityErrorResponder;
     private final IOidcLogoutRepository oidcLogoutRepository;
 
     @Value("${app.cors.allowed-origins:http://localhost:5173}")
@@ -73,9 +77,14 @@ public class OPSecurityConfig {
                 : OAuth2TokenValidatorResult.failure(
                         new OAuth2Error("invalid_token", "An OIDC access token is required", null));
         OAuth2TokenValidator<Jwt> revocationValidator = jwt -> {
-            OidcLogoutEntity logout = oidcLogoutRepository.findById(jwt.getSubject()).orElse(null);
-            Instant issuedAt = jwt.getIssuedAt();
-            return logout == null || issuedAt != null && issuedAt.getEpochSecond() > logout.getRevokedAt()
+            String subject = jwt.getSubject();
+            if (subject == null || subject.isBlank()) {
+                return OAuth2TokenValidatorResult.failure(
+                        new OAuth2Error("invalid_token", "Token subject is missing", null));
+            }
+            OidcLogoutEntity logout = oidcLogoutRepository.findById(subject).orElse(null);
+            return logout == null || jwt.getIssuedAt() != null
+                    && jwt.getIssuedAt().getEpochSecond() > logout.getRevokedAt()
                     ? OAuth2TokenValidatorResult.success()
                     : OAuth2TokenValidatorResult.failure(
                             new OAuth2Error("invalid_token", "The OIDC session has been logged out", null));
@@ -153,15 +162,23 @@ public class OPSecurityConfig {
                 .authorizeHttpRequests(request -> request
                         .requestMatchers(HttpMethod.POST, "/users").permitAll()
                         .requestMatchers("/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/internal/stats", "/internal/reports-health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/device-types", "/device-types/**").authenticated()
+                        .requestMatchers("/device-types", "/device-types/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
+                )
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(securityErrorResponder.authenticationEntryPoint())
+                        .accessDeniedHandler(securityErrorResponder.accessDeniedHandler())
                 )
                 .authenticationProvider(authProvider)
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .bearerTokenResolver(bearerTokenResolver())
-                        .jwt(org.springframework.security.config.Customizer.withDefaults()))
+                        .jwt(Customizer.withDefaults()))
+                .addFilterBefore(deviceTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
-
 }
