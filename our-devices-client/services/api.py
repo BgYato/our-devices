@@ -1,5 +1,5 @@
 import logging
-from typing import Any
+from typing import Any, Callable
 
 import requests
 
@@ -27,6 +27,8 @@ class ApiClient:
         self.base_url = base_url.rstrip("/")
         self.scheme = scheme
         self.token: str | None = None
+        # Recibe el token rechazado con 401 y devuelve uno renovado (o None). Solo sesión de usuario.
+        self.token_refresher: Callable[[str], str | None] | None = None
 
     def set_token(self, token: str | None) -> None:
         self.token = token
@@ -44,8 +46,10 @@ class ApiClient:
         data: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
+        _retried: bool = False,
     ) -> Any:
         url = f"{self.base_url}{endpoint}"
+        sent_token = self.token
         logger.debug("%s %s", method, url)
         try:
             resp = requests.request(
@@ -60,6 +64,10 @@ class ApiClient:
             raise ApiConnectionError("El servidor tardó demasiado en responder.") from error
         except requests.ConnectionError as error:
             raise ApiConnectionError("No hay conexión con el servidor.") from error
+
+        if resp.status_code == 401 and not _retried and sent_token and self.token_refresher:
+            if self.token_refresher(sent_token):
+                return self.request(method, endpoint, data, params, timeout, _retried=True)
 
         if not resp.ok:
             description = None

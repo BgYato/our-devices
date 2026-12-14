@@ -33,10 +33,6 @@ public class ExceptionGenericHandlerAdvice {
         return build(HttpStatus.BAD_REQUEST, "1001", "El cuerpo de la petición no es válido.", ex);
     }
 
-    @ExceptionHandler(JwtTokenErrorException.class)
-    public ResponseEntity<ErrorInfo> jwtTokenErrorException(JwtTokenErrorException ex) {
-        return build(HttpStatus.UNAUTHORIZED, "3001", ex.getMessage(), ex);
-    }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorInfo> handleAccessDenied(AccessDeniedException ex) {
@@ -53,28 +49,9 @@ public class ExceptionGenericHandlerAdvice {
         return build(HttpStatus.NOT_FOUND, "1003", ex.getMessage(), ex);
     }
 
-    @ExceptionHandler(BadCredentialsException.class)
-    public ResponseEntity<ErrorInfo> handleBadCredentialsException(BadCredentialsException ex) {
-        return build(HttpStatus.UNAUTHORIZED, "1005", ex.getMessage(), ex);
-    }
 
-    @ExceptionHandler(UserIsNotValidatedException.class)
-    public ResponseEntity<ErrorInfo> handleUserIsNotValidatedException(UserIsNotValidatedException ex) {
-        return build(HttpStatus.CONFLICT, "1010", ex.getMessage(), ex);
-    }
 
-    @ExceptionHandler(TooEarlyException.class)
-    public ResponseEntity<ErrorInfo> handleTooEarlyException(TooEarlyException ex) {
-        return build(HttpStatus.TOO_EARLY, "1012", ex.getMessage(), ex);
-    }
 
-    @ExceptionHandler(TooManyRequestsException.class)
-    public ResponseEntity<ErrorInfo> handleTooManyRequests(TooManyRequestsException ex) {
-        ResponseEntity<ErrorInfo> body = build(HttpStatus.TOO_MANY_REQUESTS, "1014", ex.getMessage(), ex);
-        return ResponseEntity.status(body.getStatusCode())
-                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
-                .body(body.getBody());
-    }
 
     @ExceptionHandler(InvalidFieldFormatException.class)
     public ResponseEntity<ErrorInfo> handleInvalidFieldFormatException(InvalidFieldFormatException ex) {

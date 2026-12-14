@@ -31,9 +31,6 @@ logging:
     org.hibernate.SQL: ${LOG_SQL_LEVEL:INFO}
 
 app:
-  jwt:
-    # Obligatoria: clave aleatoria Base64 de al menos 32 bytes.
-    key: ${JWT_KEY:}
   stats:
     # Credencial del panel de servicios para /internal/stats y /internal/reports-health.
     # Vacía = esos endpoints responden 404 (deshabilitados).

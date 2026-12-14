@@ -47,12 +47,8 @@ function Start-LocalDevelopment {
     if (Test-PortInUse 8080) {
         Write-Warning "El puerto 8080 ya esta en uso; no iniciare otro backend."
     }
-    elseif (-not (Get-EnvValue "JWT_KEY")) {
-        Write-Warning "JWT_KEY no esta configurada en el .env de la raiz; el backend no arranca sin ella."
-    }
     else {
         # Start-Process hereda las variables de entorno de esta sesion.
-        $env:JWT_KEY = Get-EnvValue "JWT_KEY"
         $adminEmails = Get-EnvValue "APP_ADMIN_EMAILS"
         if ($adminEmails) { $env:APP_ADMIN_EMAILS = $adminEmails }
         Start-Process -FilePath "powershell.exe" -WorkingDirectory $backendPath -ArgumentList @(

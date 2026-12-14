@@ -23,16 +23,48 @@ export function getApiBaseUrl(): string {
     .replace(/\/+$/, "");
 }
 
-export async function apiRequest<T = void>(
-  path: string,
-  options: {
-    method?: "GET" | "POST" | "PUT" | "DELETE";
-    token?: string;
-    /** Credencial del dispositivo (no vence): la usan las tareas en segundo plano. */
-    deviceToken?: string;
-    body?: unknown;
-  } = {},
-): Promise<T> {
+type RequestOptions = {
+  method?: "GET" | "POST" | "PUT" | "DELETE";
+  token?: string;
+  /** Credencial del dispositivo (no vence): la usan las tareas en segundo plano. */
+  deviceToken?: string;
+  body?: unknown;
+};
+
+/** Recibe el access token rechazado y devuelve uno vigente, o null si la sesión ya no se puede renovar. */
+type TokenRefresher = (rejectedToken: string) => Promise<string | null>;
+
+let tokenRefresher: TokenRefresher | null = null;
+
+/** La sesión registra aquí cómo renovar el access token con el refresh token de Cuenta bgyato. */
+export function setTokenRefresher(refresher: TokenRefresher | null): void {
+  tokenRefresher = refresher;
+}
+
+/**
+ * Petición a la API. Si el access token del usuario venció (401), se renueva una vez con el
+ * refresh token y se repite la petición con el nuevo.
+ */
+export async function apiRequest<T = void>(path: string, options: RequestOptions = {}): Promise<T> {
+  try {
+    return await sendRequest<T>(path, options);
+  } catch (error) {
+    if (
+      !(error instanceof ApiError) ||
+      error.status !== 401 ||
+      !options.token ||
+      options.deviceToken ||
+      !tokenRefresher
+    ) {
+      throw error;
+    }
+    const renewedToken = await tokenRefresher(options.token);
+    if (!renewedToken) throw error;
+    return sendRequest<T>(path, { ...options, token: renewedToken });
+  }
+}
+
+async function sendRequest<T>(path: string, options: RequestOptions): Promise<T> {
   const baseUrl = getApiBaseUrl();
   if (!baseUrl) {
     throw new Error(

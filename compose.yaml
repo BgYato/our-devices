@@ -29,7 +29,6 @@ services:
       # Si MYSQL_USER no está definido se mantiene root para no romper instalaciones existentes.
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-root}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-${MYSQL_ROOT_PASSWORD}}
-      JWT_KEY: ${JWT_KEY:?Set JWT_KEY in .env to a random Base64 key}
       # La web de Docker y la de producción usan el mismo origen que la API: CORS solo hace falta
       # para el servidor de desarrollo de Vite.
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,https://ourdevices.bgyato.com}

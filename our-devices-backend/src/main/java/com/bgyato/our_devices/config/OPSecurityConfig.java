@@ -1,9 +1,9 @@
 package com.bgyato.our_devices.config;
 
 import com.bgyato.our_devices.filter.DeviceTokenAuthenticationFilter;
-import com.bgyato.our_devices.filter.JwtAuthenticationFilter;
 import com.bgyato.our_devices.models.entities.OidcLogoutEntity;
 import com.bgyato.our_devices.repositories.IOidcLogoutRepository;
+import com.bgyato.our_devices.security.OidcUserAuthenticationConverter;
 import com.bgyato.our_devices.security.SecurityErrorResponder;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
@@ -14,8 +14,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -29,8 +27,6 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
-import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -47,8 +43,7 @@ public class OPSecurityConfig {
     private static final String BACKCHANNEL_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 
     private final DeviceTokenAuthenticationFilter deviceTokenAuthenticationFilter;
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final AuthenticationProvider authProvider;
+    private final OidcUserAuthenticationConverter oidcUserAuthenticationConverter;
     private final SecurityErrorResponder securityErrorResponder;
     private final IOidcLogoutRepository oidcLogoutRepository;
 
@@ -134,14 +129,6 @@ public class OPSecurityConfig {
     }
 
     @Bean
-    public BearerTokenResolver bearerTokenResolver() {
-        DefaultBearerTokenResolver resolver = new DefaultBearerTokenResolver();
-        return request -> Boolean.TRUE.equals(
-                request.getAttribute(JwtAuthenticationFilter.LEGACY_AUTHENTICATED_ATTRIBUTE))
-                ? null : resolver.resolve(request);
-    }
-
-    @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -160,8 +147,7 @@ public class OPSecurityConfig {
                     }
                 }))
                 .authorizeHttpRequests(request -> request
-                        .requestMatchers(HttpMethod.POST, "/users").permitAll()
-                        .requestMatchers("/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/auth/backchannel-logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/stats", "/internal/reports-health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/device-types", "/device-types/**").authenticated()
@@ -172,12 +158,9 @@ public class OPSecurityConfig {
                         .authenticationEntryPoint(securityErrorResponder.authenticationEntryPoint())
                         .accessDeniedHandler(securityErrorResponder.accessDeniedHandler())
                 )
-                .authenticationProvider(authProvider)
                 .oauth2ResourceServer(oauth2 -> oauth2
-                        .bearerTokenResolver(bearerTokenResolver())
-                        .jwt(Customizer.withDefaults()))
-                .addFilterBefore(deviceTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(oidcUserAuthenticationConverter)))
+                .addFilterBefore(deviceTokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

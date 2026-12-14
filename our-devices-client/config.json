@@ -1,6 +1,5 @@
 {
   "endpoints": {
-    "login": "/auth/login",
     "me": "/users/me",
     "devices_me": "/devices/me",
     "get_device": "/devices/{deviceId}",

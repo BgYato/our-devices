@@ -58,6 +58,8 @@ class OurDevicesApp:
         self.user_api = ApiClient(self.server.api_url, scheme="Bearer")
         self.agent_api = ApiClient(self.server.api_url, scheme="Device")
         self.auth = AuthService(self.user_api, ENDPOINTS, CONFIG["oidc"])
+        self.auth.on_refreshed = self._persist_refreshed_tokens
+        self.user_api.token_refresher = self.auth.refresh
         self.devices = DevicesService(self.user_api, ENDPOINTS)
         self.specs = DeviceSpecsService(self.user_api, ENDPOINTS)
         self.runtime = AgentRuntime(AgentService(self.agent_api, ENDPOINTS), self.preferences)
@@ -92,7 +94,7 @@ class OurDevicesApp:
         if session and session.get("user"):
             # Se abre con el usuario guardado y la primera consulta confirma la sesión;
             # si expiró, el panel vuelve al login sin detener el agente.
-            self.user_api.set_token(session["token"])
+            self._restore_tokens(session)
             self._open_dashboard(session["user"])
             if not credentials:
                 self.link_device()
@@ -123,7 +125,7 @@ class OurDevicesApp:
             # Tras iniciar en segundo plano todavía no hay ventana.
             session = load_session()
             if session and session.get("user"):
-                self.user_api.set_token(session["token"])
+                self._restore_tokens(session)
                 self._open_dashboard(session["user"])
             else:
                 self._show_login()
@@ -188,8 +190,24 @@ class OurDevicesApp:
 
     # ---- Sesión y vinculación -------------------------------------------------------------
 
+    def _restore_tokens(self, session: dict) -> None:
+        self.user_api.set_token(session["token"])
+        self.auth.refresh_token = session.get("refresh_token")
+
+    def _persist_refreshed_tokens(self, token: str, refresh_token: str | None) -> None:
+        """Guarda el par renovado: el refresh token anterior ya no sirve."""
+        session = load_session()
+        if session and session.get("user"):
+            save_session(token, session["user"], refresh_token)
+
+    def _end_refresh_session(self) -> None:
+        """Olvida el refresh token y lo revoca en Cuenta bgyato sin bloquear la interfaz."""
+        refresh_token, self.auth.refresh_token = self.auth.refresh_token, None
+        if refresh_token:
+            run_in_background(lambda: self.auth.revoke(refresh_token))
+
     def _on_logged_in(self, user: dict, token: str, link: LinkResult | None, link_error: str | None):
-        save_session(token, user)
+        save_session(token, user, self.auth.refresh_token)
         self._open_dashboard(user)
         if link:
             self._on_linked(link)
@@ -225,6 +243,7 @@ class OurDevicesApp:
 
     def handle_user_session_expired(self) -> None:
         clear_session()
+        self.auth.refresh_token = None
         self.user_api.set_token(None)
         notice = "Tu sesión expiró. Inicia sesión de nuevo para ver tus dispositivos."
         if self.runtime.is_running():
@@ -242,6 +261,7 @@ class OurDevicesApp:
             api.set_token(self.user_api.token)
             run_in_background(lambda: revoke_device_credential(DevicesService(api, ENDPOINTS), device_id))
         clear_session()
+        self._end_refresh_session()
         self.user_api.set_token(None)
         self.agent_api.set_token(None)
         self.user = None
@@ -255,6 +275,7 @@ class OurDevicesApp:
 
     def _forget_account(self) -> None:
         clear_session()
+        self._end_refresh_session()
         agent_credentials.clear()
         self.preferences.sync_paused = False
 

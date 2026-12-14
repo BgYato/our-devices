@@ -1,14 +1,19 @@
 import base64
 import hashlib
+import logging
 import secrets
+import threading
 import time
+from typing import Callable
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
-from services.api import ApiClient
+from services.api import ApiClient, ApiConnectionError
+
+logger = logging.getLogger(__name__)
 
 
 class AuthService:
@@ -16,18 +21,30 @@ class AuthService:
         self.api = api
         self.endpoints = endpoints
         self.oidc = oidc
+        # Refresh token de Cuenta bgyato (scope offline_access). Rota en cada uso.
+        self.refresh_token: str | None = None
+        # Se llama con (access_token, refresh_token) tras cada renovación, para persistirlos.
+        self.on_refreshed: Callable[[str, str | None], None] | None = None
+        self._refresh_lock = threading.Lock()
+        self._metadata: dict | None = None
+
+    def _discovery(self) -> dict:
+        if self._metadata is None:
+            issuer = self.oidc["issuer"].rstrip("/")
+            discovery = requests.get(
+                f"{issuer}/.well-known/openid-configuration", timeout=15
+            )
+            discovery.raise_for_status()
+            metadata = discovery.json()
+            if metadata.get("issuer", "").rstrip("/") != issuer:
+                raise ValueError("El issuer de discovery no coincide con la configuración.")
+            self._metadata = metadata
+        return self._metadata
 
     def login(self) -> str:
-        issuer = self.oidc["issuer"].rstrip("/")
         client_id = self.oidc["client_id"]
         redirect_uri = self.oidc["redirect_uri"]
-        discovery = requests.get(
-            f"{issuer}/.well-known/openid-configuration", timeout=15
-        )
-        discovery.raise_for_status()
-        metadata = discovery.json()
-        if metadata.get("issuer", "").rstrip("/") != issuer:
-            raise ValueError("El issuer de discovery no coincide con la configuración.")
+        metadata = self._discovery()
 
         verifier = secrets.token_urlsafe(64)
         challenge = base64.urlsafe_b64encode(
@@ -71,7 +88,8 @@ class AuthService:
             "response_type": "code",
             "client_id": client_id,
             "redirect_uri": redirect_uri,
-            "scope": "openid profile email",
+            # offline_access: refresh token para renovar la sesión sin volver a abrir el navegador.
+            "scope": "openid profile email offline_access",
             "state": state,
             "code_challenge": challenge,
             "code_challenge_method": "S256",
@@ -114,12 +132,71 @@ class AuthService:
             timeout=15,
         )
         response.raise_for_status()
-        token = response.json().get("access_token")
+        body = response.json()
+        token = body.get("access_token")
         if not token:
             raise ValueError("Auth no devolvió un access token válido.")
 
+        self.refresh_token = body.get("refresh_token")
         self.api.set_token(token)
         return token
+
+    def refresh(self, rejected_token: str) -> str | None:
+        """Renueva el access token rechazado. Devuelve None si la sesión ya no se puede renovar.
+
+        Una sola renovación a la vez: el refresh token rota y presentar uno ya usado hace que
+        Cuenta bgyato cierre toda la sesión.
+        """
+        with self._refresh_lock:
+            if self.api.token and self.api.token != rejected_token:
+                return self.api.token  # otro hilo ya lo renovó
+            if not self.refresh_token:
+                return None
+            try:
+                response = requests.post(
+                    self._discovery()["token_endpoint"],
+                    data={
+                        "grant_type": "refresh_token",
+                        "client_id": self.oidc["client_id"],
+                        "refresh_token": self.refresh_token,
+                    },
+                    timeout=15,
+                )
+            except requests.RequestException as error:
+                raise ApiConnectionError("No se pudo renovar la sesión con Cuenta bgyato.") from error
+            if response.status_code in (400, 401):
+                logger.info("Cuenta bgyato rechazó el refresh token; hay que iniciar sesión de nuevo.")
+                self.refresh_token = None
+                return None
+            response.raise_for_status()
+            body = response.json()
+            token = body.get("access_token")
+            if not token:
+                return None
+            self.refresh_token = body.get("refresh_token") or self.refresh_token
+            self.api.set_token(token)
+            if self.on_refreshed:
+                self.on_refreshed(token, self.refresh_token)
+            return token
+
+    def revoke(self, refresh_token: str | None) -> None:
+        """Revoca el refresh token (y su familia) en Cuenta bgyato. Sin errores: es de mejor esfuerzo."""
+        if not refresh_token:
+            return
+        try:
+            endpoint = self._discovery().get("revocation_endpoint")
+            if endpoint:
+                requests.post(
+                    endpoint,
+                    data={
+                        "token": refresh_token,
+                        "token_type_hint": "refresh_token",
+                        "client_id": self.oidc["client_id"],
+                    },
+                    timeout=10,
+                )
+        except (requests.RequestException, ValueError) as error:
+            logger.warning("No se pudo revocar la sesión en Cuenta bgyato: %s", error)
 
     def me(self) -> dict:
         return self.api.get(self.endpoints["me"])

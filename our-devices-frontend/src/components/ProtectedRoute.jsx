@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
-import { userManager } from "../config/oidc";
+import { getActiveUser } from "../config/oidc";
 
 const ProtectedRoute = () => {
   const [authenticated, setAuthenticated] = useState(null);
 
   useEffect(() => {
     let active = true;
-    userManager.getUser()
+    getActiveUser()
       .then((user) => {
-        if (active) setAuthenticated(Boolean(user && !user.expired && user.access_token));
+        if (active) setAuthenticated(Boolean(user));
       })
       .catch(() => {
         if (active) setAuthenticated(false);

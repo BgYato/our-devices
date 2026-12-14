@@ -1,4 +1,4 @@
-"""Sesión del usuario en la app (JWT de 24 h). Independiente de la credencial del agente."""
+"""Sesión del usuario en la app (tokens de Cuenta bgyato). Independiente de la credencial del agente."""
 
 import json
 
@@ -9,8 +9,9 @@ def _session_file():
     return data_dir() / "session.json"
 
 
-def save_session(token: str, user: dict):
-    _session_file().write_text(json.dumps({"token": token, "user": user}), encoding="utf-8")
+def save_session(token: str, user: dict, refresh_token: str | None = None):
+    payload = {"token": token, "user": user, "refresh_token": refresh_token}
+    _session_file().write_text(json.dumps(payload), encoding="utf-8")
 
 
 def load_session():

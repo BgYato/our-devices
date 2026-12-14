@@ -70,15 +70,7 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
    Copy-Item .env.example .env
    ```
 
-3. En `.env`, establece una contraseña segura para MySQL y genera una clave JWT aleatoria en Base64 (32 bytes). En PowerShell:
-
-   ```powershell
-   $bytes = New-Object byte[] 32
-   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-   [Convert]::ToBase64String($bytes)
-   ```
-
-   Copia el resultado en `JWT_KEY`. La API no arranca si falta o tiene menos de 32 bytes. Genera otra contraseña distinta para `MYSQL_PASSWORD`: es la del usuario `MYSQL_USER` con el que se conecta la API (en lugar de `root`). Si quieres administrar el catálogo de tipos de dispositivo, pon tu correo en `APP_ADMIN_EMAILS`. No compartas ni subas `.env` al repositorio: contiene secretos.
+3. En `.env`, establece una contraseña segura para MySQL. Genera otra contraseña distinta para `MYSQL_PASSWORD`: es la del usuario `MYSQL_USER` con el que se conecta la API (en lugar de `root`). Si quieres administrar el catálogo de tipos de dispositivo, pon tu correo en `APP_ADMIN_EMAILS`. No compartas ni subas `.env` al repositorio: contiene secretos.
 4. Asegúrate de que el proyecto central `cloudflare-tunnel` esté iniciado: crea la red externa
    `cloudflare-tunnel` que comparten los proyectos publicados. Luego construye e inicia OurDevices:
 
@@ -100,10 +92,8 @@ Se pueden ejecutar la API, MySQL y la web con Docker Compose. El cliente de escr
   docker compose up -d backend
   ```
 
-- **Clave JWT:** la API ya no tiene clave de respaldo en el código. Si alguna vez corrió sin `JWT_KEY`, genera una nueva; todas las sesiones anteriores se cierran.
-- **Cuenta bgyato:** web, escritorio y móvil usan OIDC con Authorization Code + PKCE. Los datos de perfil y las credenciales se administran desde Cuenta bgyato.
-- **Endpoints de cuenta local:** las rutas `PUT /users/me`, `PUT /users/me/password` y `DELETE /users/me` solo están disponibles para sesiones locales heredadas; las sesiones OIDC no pueden modificar contraseñas desde OurDevices.
-- **Límite de intentos local:** tras 5 contraseñas incorrectas para una cuenta (o 20 desde una misma IP) en 15 minutos, `/auth/login` responde `429` hasta que pase la ventana.
+- **Cuenta bgyato:** web, escritorio y móvil usan OIDC con Authorization Code + PKCE; OurDevices ya no tiene login, registro ni contraseñas propios (se eliminaron `/auth/login`, `POST /users` y los endpoints de cambio de contraseña). Perfil y credenciales se administran desde Cuenta bgyato. Las cuentas locales existentes se vinculan solas la primera vez que su dueño entra con el mismo correo verificado. `JWT_KEY` ya no se usa: puedes quitarla del `.env`.
+- **Sesiones largas:** los clientes piden `offline_access` y renuevan el access token (1 h) con el refresh token de Cuenta bgyato, que rota en cada uso. Cerrar sesión lo revoca. Requiere Cuenta bgyato con refresh tokens (rama `feat/refresh-tokens` o posterior); con una versión anterior simplemente no se entrega y los clientes piden login al vencer el token, como antes.
 
 Para detener los contenedores de OurDevices, usa `docker compose down`. Esto no detiene el túnel central ni elimina la red externa. Los datos sobreviven en el volumen `mysql_data`; para eliminarlos permanentemente habría que borrar también ese volumen.
 
@@ -121,7 +111,7 @@ Si la política de ejecución de PowerShell bloquea el script, puedes permitirlo
 powershell -ExecutionPolicy Bypass -File .\admin.ps1
 ```
 
-La opción **Desarrollo local** abre ventanas separadas para el backend y el frontend. El backend toma `JWT_KEY` (y `APP_ADMIN_EMAILS`, si existe) del `.env` de la raíz y no se inicia sin ella. El backend usa la conexión local que ya está en `our-devices-backend/src/main/resources/application.yml` (`localhost:3306`, base `our_devices`, usuario `root`); asegúrate de que tu MySQL de Windows esté iniciado y que las credenciales coincidan. El frontend usa `http://localhost:8080` como API y queda en `http://localhost:5173`. Este modo no usa ni modifica la base de datos del volumen Docker.
+La opción **Desarrollo local** abre ventanas separadas para el backend y el frontend. El backend toma `APP_ADMIN_EMAILS`, si existe, del `.env` de la raíz. El backend usa la conexión local que ya está en `our-devices-backend/src/main/resources/application.yml` (`localhost:3306`, base `our_devices`, usuario `root`); asegúrate de que tu MySQL de Windows esté iniciado y que las credenciales coincidan. El frontend usa `http://localhost:8080` como API y queda en `http://localhost:5173`. Este modo no usa ni modifica la base de datos del volumen Docker.
 
 Las demás opciones permiten iniciar, reconstruir, reiniciar, consultar logs o detener los contenedores de OurDevices. El túnel central se administra desde su propio proyecto y no se detiene desde este panel. Detener Docker conserva `mysql_data`; no uses `docker compose down -v` salvo que quieras borrar permanentemente la base de datos de Docker.
 
@@ -270,7 +260,7 @@ Las tareas usan una credencial propia del teléfono (`POST /devices/{id}/agent-t
 - Si se publica en Google Play o App Store, la ubicación en segundo plano exige una declaración y justificación ante la tienda.
 
 #### Qué reporta la app
-La app permite iniciar sesión o crear una cuenta, registra este teléfono como tipo **Móvil** y envía batería, memoria RAM total y almacenamiento disponible/total cada 30 segundos mientras está abierta en primer plano. La lista muestra cada dispositivo de forma compacta y permite desplegar sus detalles; los equipos activos aparecen primero. **Ajustes → Privacidad y permisos** reúne las opciones independientes para compartir la ubicación y el nombre de red Wi-Fi; el nombre SSID nunca incluye la contraseña. La app reporta también el tipo de conexión y el volumen de salida. La ubicación se elimina del servidor al desactivarla. El permiso de ubicación que el sistema exige para leer el SSID no activa el envío de coordenadas. En Android, “Wi-Fi” indica el tipo de conexión; el nombre solo se reporta si activas compartir SSID, concedes permiso de ubicación y mantienes encendido el servicio de ubicación del teléfono. El sistema también puede ocultarlo; en ese caso se verá “nombre no disponible”. En segundo plano solo se envían batería, tipo de red y ubicación; el servidor conserva el resto de métricas del último reporte completo. CPU y uso de memoria no están disponibles de forma fiable en móviles. Android e iOS no proporcionan a una app normal la dirección MAC física fiable del teléfono; Android puede devolver una MAC aleatoria o enmascarada y iOS restringe ese dato. El mapa móvil usa OpenStreetMap y necesita conexión a internet; no requiere clave de Google Maps.
+La app inicia sesión con Cuenta bgyato (donde también se crea la cuenta), registra este teléfono como tipo **Móvil** y envía batería, memoria RAM total y almacenamiento disponible/total cada 30 segundos mientras está abierta en primer plano. La lista muestra cada dispositivo de forma compacta y permite desplegar sus detalles; los equipos activos aparecen primero. **Ajustes → Privacidad y permisos** reúne las opciones independientes para compartir la ubicación y el nombre de red Wi-Fi; el nombre SSID nunca incluye la contraseña. La app reporta también el tipo de conexión y el volumen de salida. La ubicación se elimina del servidor al desactivarla. El permiso de ubicación que el sistema exige para leer el SSID no activa el envío de coordenadas. En Android, “Wi-Fi” indica el tipo de conexión; el nombre solo se reporta si activas compartir SSID, concedes permiso de ubicación y mantienes encendido el servicio de ubicación del teléfono. El sistema también puede ocultarlo; en ese caso se verá “nombre no disponible”. En segundo plano solo se envían batería, tipo de red y ubicación; el servidor conserva el resto de métricas del último reporte completo. CPU y uso de memoria no están disponibles de forma fiable en móviles. Android e iOS no proporcionan a una app normal la dirección MAC física fiable del teléfono; Android puede devolver una MAC aleatoria o enmascarada y iOS restringe ese dato. El mapa móvil usa OpenStreetMap y necesita conexión a internet; no requiere clave de Google Maps.
 
 Los dispositivos se registran automáticamente desde el cliente de escritorio o la app móvil al iniciar sesión; la web no permite crear registros manuales. En la web, la portada presenta tarjetas compactas y de tamaño uniforme, con las conexiones activas primero; **Ver detalles** abre el mapa y las métricas y especificaciones que el equipo realmente reportó. **Mapa general** reúne en un mapa interactivo de OpenStreetMap las últimas ubicaciones compartidas por tus dispositivos, con la hora de cada reporte y acceso a sus datos individuales. Los campos sin datos y los valores marcadores de hardware desconocido se ocultan. En el cliente de escritorio, abre **Configuración** para gestionar el uso en segundo plano y activar por separado **Compartir la ubicación de este equipo** y **Compartir el nombre de la red Wi-Fi**; compartir datos está desactivado por defecto. La ubicación solicita permiso a Windows y solo se consulta cuando está activada. La precisión real depende de los servicios de ubicación y sensores disponibles en el equipo, por lo que un PC sin GPS puede reportar una zona aproximada. En otras plataformas de escritorio la ubicación nativa aún no está disponible.
 
