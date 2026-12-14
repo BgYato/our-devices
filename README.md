@@ -345,28 +345,13 @@ Configuración en el panel:
    - **OurDevices API:** `http://ourdevices-frontend/actuator/health`, palabra clave `UP`.
    - **OurDevices reportes:** `http://ourdevices-frontend/internal/reports-health?token=<credencial>`. Avisa cuando los dispositivos dejan de reportar, aunque la web siga arriba.
 
-### 🖥️ Acceso remoto con RustDesk (en retirada)
-
-> El cliente de escritorio ya usa MeshCentral (sección anterior); la web aún muestra el botón de RustDesk para los equipos que lo reportaban. Esta sección se eliminará cuando la web pase a MeshCentral.
-
-OurDevices no hace escritorio remoto por su cuenta: se apoya en [RustDesk](https://rustdesk.com), que es software libre, y lo instala por ti. Solo hay que descargar OurDevices.
-
-- **Compartir un equipo:** en el cliente de escritorio, **Configuración → Privacidad → Permitir el acceso remoto con RustDesk** (apagado por defecto). Si RustDesk no está instalado, OurDevices lo descarga, comprueba que no fue alterado y lo instala en silencio. Windows pide permiso de administrador una vez. Después reporta el ID de RustDesk del equipo.
-- **Conectarse:** en el cliente, la lista de tus otros equipos muestra **Conectar** en los que comparten acceso; si este equipo aún no tiene RustDesk, lo instala primero. En la web, la tarjeta del equipo tiene **Conectar** (`rustdesk://<ID>`, necesita RustDesk instalado) y los detalles muestran el ID con **Copiar ID**.
-
-La conexión la hace RustDesk, cifrada de punta a punta. El equipo remoto sigue pidiendo su contraseña de RustDesk o que alguien acepte. OurDevices solo guarda el ID, que ve únicamente el dueño del equipo; al desactivar la opción o desinstalar RustDesk, se borra en el siguiente reporte. Desactivar la opción no desinstala RustDesk.
-
-- **Versión instalada:** el instalador está fijado por versión y huella SHA-256 (`INSTALLER_VERSION`, `INSTALLER_URL` e `INSTALLER_SHA256` en `our-devices-client/services/rustdesk.py`). Para pasar a una versión nueva, copia el `digest` del `.msi` en la API de releases de `rustdesk/rustdesk`. Una vez instalado, RustDesk se actualiza solo.
-- **Otros sistemas:** la instalación automática es para Windows de 64 bits; en Linux y macOS se instala RustDesk a mano y OurDevices lo detecta.
-- **Servidores:** por defecto se usan los servidores públicos de RustDesk. Un servidor propio necesita los puertos 21115–21119 abiertos, que no pasan por Cloudflare Tunnel.
-- **Licencia:** RustDesk es AGPL-3.0. OurDevices descarga e instala el programa oficial sin modificarlo y lo controla solo por línea de comandos; su código está en https://github.com/rustdesk/rustdesk.
-
-### 🌐 Acceso remoto desde el navegador (MeshCentral)
+### 🖥️ Acceso remoto (MeshCentral)
 
 Con [MeshCentral](https://github.com/Ylianst/MeshCentral) (Apache-2.0) el equipo que vas a controlar lleva un agente y tú entras **desde cualquier navegador**, sin instalar nada donde estás. Corre en el servicio `meshcentral` del `compose.yaml` (carpeta `remote-access/`), con el perfil `remote-access`: no arranca hasta que lo pidas.
 
 - **Sin `cloudflared` propio:** se publica por el túnel central. El servicio entra a la red `cloudflare-tunnel` con el alias `ourdevices-meshcentral` y no publica puertos.
-- **Login con Cuenta bgyato:** el login local de MeshCentral queda oculto. El superadmin de Cuenta bgyato y quien tenga el rol `admin` en la app administran MeshCentral; quien tenga acceso con otro rol entra como usuario normal, sin equipos hasta que un admin le comparta un grupo.
+- **Login con Cuenta bgyato:** el login local de MeshCentral queda oculto. El superadmin de Cuenta bgyato y quien tenga el rol `admin` en la app administran MeshCentral; los demás entran como usuario normal y solo ven su propio grupo.
+- **Dentro de Our Devices:** la web muestra el escritorio en un iframe. MeshCentral solo se deja enmarcar por `MESHCENTRAL_FRAME_ORIGINS` (por defecto `https://ourdevices.bgyato.com`), y la CSP de la web solo permite enmarcar `https://${MESHCENTRAL_HOSTNAME}`. El inicio de sesión pasa de largo con la sesión de Cuenta bgyato (hace falta Cuenta bgyato con soporte de apps enmarcadas).
 - **Configuración:** `config.json` se genera en cada arranque desde `remote-access/config.template.json` y las variables `MESHCENTRAL_*` del `.env`. No lo edites dentro del volumen: cambia la plantilla y reconstruye.
 
 #### Montarlo
@@ -389,7 +374,7 @@ Con [MeshCentral](https://github.com/Ylianst/MeshCentral) (Apache-2.0) el equipo
    MESHCENTRAL_SESSION_KEY=<openssl rand -hex 32>
    MESHCENTRAL_SERVICE_PASSWORD=<openssl rand -hex 32>
    ```
-   `MESHCENTRAL_SERVICE_PASSWORD` es la cuenta de servicio (`ourdevices-service`) con la que el backend crea un grupo por usuario; MeshCentral la crea o actualiza al arrancar. Después de ponerla, reconstruye también el backend (`docker compose up -d --build backend`).
+   `MESHCENTRAL_SERVICE_PASSWORD` es la cuenta de servicio (`ourdevices-service`) con la que el backend crea un grupo por usuario; MeshCentral la crea o actualiza al arrancar. Después de ponerla (o de cambiar `MESHCENTRAL_HOSTNAME`), reconstruye también el backend y la web: `docker compose up -d --build backend frontend` (la web lleva el dominio en su CSP).
 4. **Arrancar:**
    ```bash
    docker compose --profile remote-access up -d --build meshcentral
@@ -402,8 +387,9 @@ Con [MeshCentral](https://github.com/Ylianst/MeshCentral) (Apache-2.0) el equipo
 #### Añadir un equipo y conectarte
 
 - **Añadir (automático):** en el cliente de escritorio, **Configuración → Privacidad → Permitir el acceso remoto**. El backend crea (la primera vez) el grupo `Our Devices · <usuario>` y el cliente descarga e instala el agente de ese grupo; Windows pide permiso de administrador una vez. El equipo aparece en el grupo con su nombre de Windows.
-- **Permisos:** cada usuario controla solo los equipos de su grupo, sin poder editar el grupo ni compartirlo. El permiso se le da la primera vez que pulsa **Conectar** después de haber entrado una vez a `https://remote.bgyato.com` con Cuenta bgyato (su cuenta de MeshCentral se crea en ese primer ingreso).
-- **Conectarte:** en el cliente, **Conectar** en otro de tus equipos abre su escritorio en el navegador. También puedes entrar a `https://remote.bgyato.com`, abrir el equipo y elegir **Escritorio**, **Terminal** o **Archivos**.
+- **Conectarte desde la web:** **Conectar** en la tarjeta o el detalle del equipo abre su escritorio dentro de Our Devices, sin instalar nada. La primera vez crea la cuenta de MeshCentral del usuario y le da permisos sobre su grupo. Si no hay sesión en Cuenta bgyato, el panel muestra un aviso para iniciarla en otra pestaña; luego **Reintentar**.
+- **Permisos:** cada usuario controla solo los equipos de su grupo, sin poder editar el grupo ni compartirlo.
+- **Otras formas:** en el cliente de escritorio, **Conectar** en otro de tus equipos lo abre en el navegador. También puedes entrar a `https://remote.bgyato.com`, abrir el equipo y elegir **Escritorio**, **Terminal** o **Archivos**.
 - **Manual:** sin cliente (o en Linux/macOS), en MeshCentral abre tu grupo → **Agregar agente** y sigue las instrucciones.
 
 #### Notas
@@ -411,6 +397,7 @@ Con [MeshCentral](https://github.com/Ylianst/MeshCentral) (Apache-2.0) el equipo
 - **Agentes detrás de Cloudflare:** los agentes ven el certificado de Cloudflare, no el de MeshCentral. Por eso `certUrl` apunta al propio dominio: MeshCentral descarga ese certificado y, si Cloudflare lo rota, lo vuelve a descargar. El agente sigue verificando la identidad del servidor con su propio certificado.
 - **Si Cuenta bgyato no está disponible:** `MESHCENTRAL_PASSWORD_LOGIN=true` muestra el login local tras reiniciar el servicio. Solo sirve si antes creaste un usuario local desde MeshCentral (**Mi cuenta → Usuarios**).
 - **Copias de seguridad:** los datos (usuarios, grupos, certificados) viven en el volumen `our-devices_meshcentral-data`. Si pierdes los certificados, hay que reinstalar los agentes.
+- **Antes había RustDesk:** se retiró. La columna `rustdesk_id` de `devices_entity` queda sin uso (puedes borrarla con `ALTER TABLE devices_entity DROP COLUMN rustdesk_id;`) y los clientes antiguos que aún la envían se ignoran.
 - **Versión:** la imagen está fijada en `remote-access/Dockerfile`. Para actualizar, cambia la versión, reconstruye y prueba el login.
 
 ### 🔔 Alertas por dispositivo

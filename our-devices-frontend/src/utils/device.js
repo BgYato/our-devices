@@ -121,9 +121,5 @@ export const sortDevices = (devices) =>
       getDeviceName(first).localeCompare(getDeviceName(second), "es")
   );
 
-// Mismo formato que valida el backend: evita armar un enlace rustdesk:// con algo inesperado.
-const RUSTDESK_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{5,31}$/;
-
-/** ID de RustDesk que el equipo comparte para el acceso remoto, o null. */
-export const getRustdeskId = (device) =>
-  RUSTDESK_ID.test(device?.rustdeskId || "") ? device.rustdeskId : null;
+/** El equipo tiene el agente de acceso remoto (MeshCentral) y su dueño lo permite. */
+export const hasRemoteAccess = (device) => device?.remoteAccessEnabled === true;

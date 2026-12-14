@@ -28,6 +28,8 @@
       "showPasswordLogin": "${MESHCENTRAL_PASSWORD_LOGIN}",
       "_comment_certurl": "Los agentes ven el certificado de Cloudflare, no el de MeshCentral: el servidor lo descarga de aquí (y lo vuelve a descargar si Cloudflare lo rota).",
       "certUrl": "https://${MESHCENTRAL_HOSTNAME}:443/",
+      "_comment_framing": "Solo Our Devices puede mostrar MeshCentral en un iframe (frame-ancestors). Lo rellena render-config.mjs.",
+      "allowedFramingOrigins": [],
       "authStrategies": {
         "oidc": {
           "issuer": { "issuer": "${MESHCENTRAL_OIDC_ISSUER}" },

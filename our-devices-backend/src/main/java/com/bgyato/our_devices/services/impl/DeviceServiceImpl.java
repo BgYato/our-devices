@@ -113,10 +113,7 @@ public class DeviceServiceImpl implements IDeviceService {
             device.setBatteryLevel(heartbeat.getBatteryLevel());
         }
         if (!background && heartbeat.getRemoteAccessEnabled() != null) {
-            boolean enabled = Boolean.TRUE.equals(heartbeat.getRemoteAccessEnabled());
-            device.setRemoteAccessEnabled(enabled);
-            // Al desactivarlo (o si RustDesk ya no está instalado) se borra el ID guardado.
-            device.setRustdeskId(enabled ? heartbeat.getRustdeskId() : null);
+            device.setRemoteAccessEnabled(Boolean.TRUE.equals(heartbeat.getRemoteAccessEnabled()));
         }
 
         DeviceTelemetryEntity telemetry = telemetryRepository.findByDevice_Id(id)
@@ -340,7 +337,6 @@ public class DeviceServiceImpl implements IDeviceService {
                 lastSeen == null ? null : DateTimeFormatter.ISO_INSTANT.format(lastSeen),
                 status,
                 telemetry,
-                device.getRustdeskId(),
                 device.isRemoteAccessEnabled());
     }
 }

@@ -243,7 +243,7 @@ class DeviceServiceImplTest {
     }
 
     @Test
-    void remoteAccessIdIsStoredOnlyWhileEnabled() {
+    void remoteAccessFollowsTheAgent() {
         DeviceEntity device = deviceOwnedBy("owner-1");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
         when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
@@ -251,23 +251,21 @@ class DeviceServiceImplTest {
 
         DeviceHeartbeatDTO heartbeat = new DeviceHeartbeatDTO();
         heartbeat.setRemoteAccessEnabled(true);
-        heartbeat.setRustdeskId("123456789");
-        assertEquals("123456789", service.heartbeat(heartbeat, "device-1", "owner-1").getRustdeskId());
+        assertTrue(service.heartbeat(heartbeat, "device-1", "owner-1").isRemoteAccessEnabled());
 
         // Un agente que no maneja la opción (móvil, versión anterior) no toca el valor guardado.
         DeviceHeartbeatDTO legacy = new DeviceHeartbeatDTO();
-        assertEquals("123456789", service.heartbeat(legacy, "device-1", "owner-1").getRustdeskId());
+        assertTrue(service.heartbeat(legacy, "device-1", "owner-1").isRemoteAccessEnabled());
 
-        // Al desactivarlo se borra aunque el agente siga enviando el ID.
         heartbeat.setRemoteAccessEnabled(false);
-        assertNull(service.heartbeat(heartbeat, "device-1", "owner-1").getRustdeskId());
-        assertNull(device.getRustdeskId());
+        assertFalse(service.heartbeat(heartbeat, "device-1", "owner-1").isRemoteAccessEnabled());
+        assertFalse(device.isRemoteAccessEnabled());
     }
 
     @Test
     void backgroundHeartbeatDoesNotTouchRemoteAccess() {
         DeviceEntity device = deviceOwnedBy("owner-1");
-        device.setRustdeskId("123456789");
+        device.setRemoteAccessEnabled(true);
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
         when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
         when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -277,7 +275,7 @@ class DeviceServiceImplTest {
         heartbeat.setRemoteAccessEnabled(false);
         service.heartbeat(heartbeat, "device-1", "owner-1");
 
-        assertEquals("123456789", device.getRustdeskId());
+        assertTrue(device.isRemoteAccessEnabled());
     }
 
     @Test

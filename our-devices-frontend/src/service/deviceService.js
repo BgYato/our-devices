@@ -53,3 +53,12 @@ export const getDeviceHistory = async (deviceId, hours) => {
     throw error;
   }
 };
+
+/**
+ * Enlace al escritorio remoto del equipo en MeshCentral: { url, needsLogin, description }.
+ * needsLogin = su cuenta de MeshCentral aún no existe (se crea al entrar una vez con Cuenta bgyato).
+ */
+export const getRemoteSession = async (deviceId) => {
+  const response = await axiosInstance.get(`/devices/${encodeURIComponent(deviceId)}/remote`);
+  return response.data;
+};

@@ -78,16 +78,12 @@ public class DeviceEntity {
     @Temporal(TemporalType.TIMESTAMP)
     private Date lastSeen;
 
-    // 🔹 Alertas: el dueño puede silenciarlas por dispositivo. Las fechas evitan repetir
-    // la misma alerta: una por episodio (hasta que vuelva a reportar o a cargar).
-    // 🔹 Acceso remoto: ID de RustDesk que el equipo comparte solo si su dueño lo activa.
-    @Column(name = "rustdesk_id", length = 32)
-    private String rustdeskId;
-
     // 🔹 Acceso remoto con MeshCentral: el dueño lo activó y el agente está instalado.
     @Column(name = "remote_access_enabled", columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean remoteAccessEnabled;
 
+    // 🔹 Alertas: el dueño puede silenciarlas por dispositivo. Las fechas evitan repetir
+    // la misma alerta: una por episodio (hasta que vuelva a reportar o a cargar).
     @Column(name = "alerts_muted", columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean alertsMuted;
 

@@ -39,6 +39,16 @@ const config = fill(JSON.parse(fs.readFileSync(TEMPLATE, 'utf8')));
 
 // Sin clave fija, MeshCentral genera una nueva en cada arranque y cierra todas las sesiones.
 if (!values.MESHCENTRAL_SESSION_KEY) delete config.settings.sessionKey;
+// Orígenes que pueden mostrar MeshCentral en un iframe (Our Devices). Vacío = nadie (X-Frame-Options sameorigin).
+const frameOrigins = env('MESHCENTRAL_FRAME_ORIGINS').split(/[\s,]+/).filter(Boolean);
+for (const origin of frameOrigins) {
+  if (!/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin)) {
+    console.error(`[render-config] MESHCENTRAL_FRAME_ORIGINS: "${origin}" no es un origen (p. ej. https://ourdevices.bgyato.com, sin barra final).`);
+    process.exit(1);
+  }
+}
+if (frameOrigins.length) config.domains[''].allowedFramingOrigins = frameOrigins;
+else delete config.domains[''].allowedFramingOrigins;
 // Login con usuario y contraseña de MeshCentral: oculto salvo MESHCENTRAL_PASSWORD_LOGIN=true (emergencias).
 config.domains[''].showPasswordLogin = values.MESHCENTRAL_PASSWORD_LOGIN === 'true';
 

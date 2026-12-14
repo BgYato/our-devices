@@ -68,6 +68,8 @@ services:
         VITE_API_URL: ""
         VITE_OIDC_ISSUER: ${VITE_OIDC_ISSUER:-https://auth.bgyato.com}
         VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-our-devices-521d4b}
+        # Escritorio remoto en un iframe (MeshCentral). Vacío = la web no lo muestra.
+        VITE_REMOTE_ACCESS_URL: ${MESHCENTRAL_HOSTNAME:+https://${MESHCENTRAL_HOSTNAME}}
     restart: unless-stopped
     depends_on:
       - backend
@@ -95,6 +97,8 @@ services:
       MESHCENTRAL_OIDC_CLIENT_SECRET: ${MESHCENTRAL_OIDC_CLIENT_SECRET:-}
       MESHCENTRAL_SESSION_KEY: ${MESHCENTRAL_SESSION_KEY:-}
       MESHCENTRAL_PASSWORD_LOGIN: ${MESHCENTRAL_PASSWORD_LOGIN:-false}
+      # La web de Our Devices muestra el escritorio remoto en un iframe: solo ese origen puede enmarcarlo.
+      MESHCENTRAL_FRAME_ORIGINS: ${MESHCENTRAL_FRAME_ORIGINS:-https://ourdevices.bgyato.com}
       # Cuenta de servicio con la que el backend crea un grupo por usuario (se crea al arrancar).
       MESHCENTRAL_SERVICE_USER: ${MESHCENTRAL_SERVICE_USER:-ourdevices-service}
       MESHCENTRAL_SERVICE_PASSWORD: ${MESHCENTRAL_SERVICE_PASSWORD:-}
