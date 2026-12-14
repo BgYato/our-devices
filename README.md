@@ -142,7 +142,7 @@ O, en Windows, la opción **8** de `admin.ps1`, que crea el entorno si falta, in
 
 `build.py` usa PyInstaller y deja en `our-devices-client/dist/`:
 - la carpeta `OurDevices/` con `OurDevices.exe` (sin consola, con el icono de la app) y `environments.json` al lado;
-- un `.zip` listo para entregar, por ejemplo `OurDevices-1.1.0-windows-amd64.zip`.
+- un `.zip` listo para entregar, por ejemplo `OurDevices-1.2.0-windows-amd64.zip`.
 
 Antes de comprimir, el script ejecuta el ejecutable con `--self-test`: comprueba que tiene sus archivos y que apunta a producción, sin abrir ventanas. El ejecutable se genera para el sistema donde corres el script: el `.exe` se genera en Windows. La versión sale de `version.py`; súbela antes de cada entrega. `build/` y `dist/` están en `.gitignore`.
 
