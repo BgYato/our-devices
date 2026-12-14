@@ -40,6 +40,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      default: {}
+      cloudflare-tunnel: {}
     expose:
       - "8080"
 
@@ -48,6 +51,8 @@ services:
       context: ./our-devices-frontend
       args:
         VITE_API_URL: ""
+        VITE_OIDC_ISSUER: ${VITE_OIDC_ISSUER:-https://auth.bgyato.com}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-our-devices-521d4b}
     restart: unless-stopped
     depends_on:
       - backend
@@ -61,8 +66,20 @@ services:
         aliases:
           - ourdevices-frontend
 
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - frontend
+    profiles:
+      - tunnel
+
 volumes:
   mysql_data:
+    name: our-devices_mysql-data
 
 networks:
   cloudflare-tunnel:
