@@ -354,7 +354,7 @@ El servidor revisa cada 5 minutos (`APP_ALERTS_CHECK_INTERVAL`) y envía **un so
 
 Medios (configura al menos uno en el `.env` de la raíz; sin ninguno no se revisa nada):
 
-- **Correo:** `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` (587 con STARTTLS), `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` y `APP_ALERTS_MAIL_FROM`. Sirve el mismo SMTP de Cuenta bgyato. Llega al correo de la cuenta.
+- **Correo:** `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` y `APP_ALERTS_MAIL_FROM`. Sirve el mismo SMTP de Cuenta bgyato. Para el puerto 587 usa `SPRING_MAIL_STARTTLS=true` y `SPRING_MAIL_SSL_ENABLE=false`; para 465 usa `SPRING_MAIL_STARTTLS=false` y `SPRING_MAIL_SSL_ENABLE=true`. Llega al correo de la cuenta.
 - **Telegram:** crea un bot con @BotFather y define `APP_ALERTS_TELEGRAM_BOT_TOKEN` y `APP_ALERTS_TELEGRAM_BOT_USERNAME` (sin @). Cada usuario escribe `/start` al bot y pega su chat ID en la web.
 
 **Enviar prueba** manda un mensaje por cada medio activo y muestra el resultado (máximo una vez cada 30 s). Un SMTP caído no afecta `/actuator/health`. La hora de los mensajes usa `APP_ALERTS_ZONE` (por defecto `America/Bogota`).
