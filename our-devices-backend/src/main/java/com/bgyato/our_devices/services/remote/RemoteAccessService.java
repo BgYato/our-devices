@@ -66,7 +66,8 @@ public class RemoteAccessService {
         DeviceEntity device = deviceRepository.findByIdAndIsDeletedFalse(deviceId)
                 .filter(owned -> owned.getUser().getId().equals(userId))
                 .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado."));
-        UserEntity user = device.getUser();
+        // El dueño del equipo es LAZY y aquí no hay transacción (open-in-view=false): se carga aparte.
+        UserEntity user = findUser(userId);
         try (MeshCentralClient.Session session = meshCentral.open()) {
             String meshId = ensureGroup(session, user);
             if (!grantOwner(session, user, meshId)) {
