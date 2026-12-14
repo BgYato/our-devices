@@ -80,6 +80,10 @@ public class DeviceEntity {
 
     // 🔹 Alertas: el dueño puede silenciarlas por dispositivo. Las fechas evitan repetir
     // la misma alerta: una por episodio (hasta que vuelva a reportar o a cargar).
+    // 🔹 Acceso remoto: ID de RustDesk que el equipo comparte solo si su dueño lo activa.
+    @Column(name = "rustdesk_id", length = 32)
+    private String rustdeskId;
+
     @Column(name = "alerts_muted", columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean alertsMuted;
 

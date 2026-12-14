@@ -343,6 +343,16 @@ Configuración en el panel:
    - **OurDevices API:** `http://ourdevices-frontend/actuator/health`, palabra clave `UP`.
    - **OurDevices reportes:** `http://ourdevices-frontend/internal/reports-health?token=<credencial>`. Avisa cuando los dispositivos dejan de reportar, aunque la web siga arriba.
 
+### 🖥️ Acceso remoto con RustDesk
+
+OurDevices no hace escritorio remoto por su cuenta: se integra con [RustDesk](https://rustdesk.com) (software libre).
+
+1. Instala RustDesk en el PC o portátil.
+2. En el cliente de escritorio de OurDevices, abre **Configuración → Privacidad** y activa **Permitir el acceso remoto con RustDesk**. Está apagado por defecto. El cliente detecta RustDesk (`rustdesk --get-id`) y muestra el ID que va a compartir.
+3. En la web aparece **Conectar** en la tarjeta del equipo, y el ID con **Copiar ID** en sus detalles. «Conectar» abre `rustdesk://<ID>`, así que el equipo desde el que te conectas también necesita RustDesk instalado.
+
+La conexión la hace RustDesk de punta a punta. El equipo remoto sigue pidiendo su contraseña de RustDesk o que alguien acepte. OurDevices solo guarda el ID, visible únicamente para el dueño del equipo. Al desactivar la opción o desinstalar RustDesk, el ID se borra en el siguiente reporte. Usa los servidores públicos de RustDesk salvo que configures uno propio en RustDesk; un servidor propio necesita los puertos 21115–21119 abiertos, que no pasan por Cloudflare Tunnel.
+
 ### 🔔 Alertas por dispositivo
 
 Cada usuario las configura en **Mi cuenta → Alertas** de la web:

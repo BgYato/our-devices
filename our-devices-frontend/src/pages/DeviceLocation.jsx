@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import DeviceLocationMap from "../components/map/DeviceLocationMap";
 import DeviceHistory from "../components/history/DeviceHistory";
+import RemoteAccess from "../components/RemoteAccess";
 import { formatDuration } from "../utils/history";
 import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
@@ -359,6 +360,8 @@ export default function DeviceLocation() {
                   />
                 </dl>
               </section>
+
+              <RemoteAccess device={device} />
 
               {resourcesInfoAvailable ? <section className="mt-4">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">

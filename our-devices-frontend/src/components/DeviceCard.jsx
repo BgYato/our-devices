@@ -7,6 +7,7 @@ import {
   getDeviceType,
   getPresenceStyle,
 } from "../utils/device";
+import { ConnectButton } from "./RemoteAccess";
 
 function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
   const telemetry = device.telemetry;
@@ -94,6 +95,7 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
         >
           Ver detalles
         </button>
+        <ConnectButton device={device} />
         <button
           type="button"
           onClick={() => onEdit(device)}

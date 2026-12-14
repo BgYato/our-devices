@@ -126,7 +126,10 @@ class AgentRuntime(QObject):
             try:
                 share_location = self.preferences.location_sharing
                 response = self.agent_service.send_heartbeat(
-                    device_id, share_location, self.preferences.wifi_ssid_sharing
+                    device_id,
+                    share_location,
+                    self.preferences.wifi_ssid_sharing,
+                    self.preferences.remote_access,
                 )
                 if stop.is_set():
                     break

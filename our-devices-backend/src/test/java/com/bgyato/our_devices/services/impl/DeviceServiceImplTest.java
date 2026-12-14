@@ -243,6 +243,44 @@ class DeviceServiceImplTest {
     }
 
     @Test
+    void remoteAccessIdIsStoredOnlyWhileEnabled() {
+        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
+        when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
+        when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DeviceHeartbeatDTO heartbeat = new DeviceHeartbeatDTO();
+        heartbeat.setRemoteAccessEnabled(true);
+        heartbeat.setRustdeskId("123456789");
+        assertEquals("123456789", service.heartbeat(heartbeat, "device-1", "owner@example.com").getRustdeskId());
+
+        // Un agente que no maneja la opción (móvil, versión anterior) no toca el valor guardado.
+        DeviceHeartbeatDTO legacy = new DeviceHeartbeatDTO();
+        assertEquals("123456789", service.heartbeat(legacy, "device-1", "owner@example.com").getRustdeskId());
+
+        // Al desactivarlo se borra aunque el agente siga enviando el ID.
+        heartbeat.setRemoteAccessEnabled(false);
+        assertNull(service.heartbeat(heartbeat, "device-1", "owner@example.com").getRustdeskId());
+        assertNull(device.getRustdeskId());
+    }
+
+    @Test
+    void backgroundHeartbeatDoesNotTouchRemoteAccess() {
+        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        device.setRustdeskId("123456789");
+        when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
+        when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
+        when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DeviceHeartbeatDTO heartbeat = new DeviceHeartbeatDTO();
+        heartbeat.setBackground(true);
+        heartbeat.setRemoteAccessEnabled(false);
+        service.heartbeat(heartbeat, "device-1", "owner@example.com");
+
+        assertEquals("123456789", device.getRustdeskId());
+    }
+
+    @Test
     void backgroundDeviceStaysActiveLongerThanForegroundWindow() {
         Instant now = Instant.now();
         Instant tenMinutesAgo = now.minusSeconds(600);

@@ -26,4 +26,6 @@ public class DevicesResponseDTO {
     private String lastSeen;
     private String status;
     private DeviceTelemetryResponseDTO telemetry;
+    /** ID de RustDesk para conectarse a este equipo; null si no comparte acceso remoto. */
+    private String rustdeskId;
 }

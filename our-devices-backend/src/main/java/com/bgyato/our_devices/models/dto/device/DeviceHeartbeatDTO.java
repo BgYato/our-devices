@@ -6,6 +6,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -71,6 +72,13 @@ public class DeviceHeartbeatDTO {
     private Double locationAccuracyMeters;
 
     private Boolean locationSharingEnabled;
+
+    /** El dueño activó el acceso remoto con RustDesk en este equipo. null = el agente no lo maneja. */
+    private Boolean remoteAccessEnabled;
+
+    /** ID de RustDesk, sin espacios. Solo se guarda con remoteAccessEnabled=true. */
+    @Pattern(regexp = "^[A-Za-z0-9_-]{6,32}$", message = "El ID de RustDesk no es válido.")
+    private String rustdeskId;
 
     /**
      * true cuando el reporte sale de una tarea en segundo plano del móvil. Es un reporte ligero:

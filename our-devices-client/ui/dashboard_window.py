@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from services import rustdesk
 from services.api import friendly_error, is_unauthorized
 from services.location import LocationService, LocationUnavailableError
 from ui.branding import brand_pixmap
@@ -531,6 +532,13 @@ class DashboardWindow(QWidget):
         else:
             self.location_status.setText("Disponible solo en Windows.")
             self.wifi_status.setText("Disponible solo en Windows.")
+        self.remote_checkbox, self.remote_status = self._option(
+            privacy_layout, "Permitir el acceso remoto con RustDesk",
+            self.preferences.remote_access, True, self.set_remote_access,
+        )
+        self.remote_status.setTextFormat(Qt.TextFormat.RichText)  # enlace de descarga; el ID ya va validado
+        self.remote_status.setOpenExternalLinks(True)
+        self._refresh_remote_status()
         layout.addWidget(privacy)
 
         behavior, behavior_layout = self._settings_group(
@@ -876,6 +884,36 @@ class DashboardWindow(QWidget):
         self.preferences.wifi_ssid_sharing = enabled
         self.runtime.sync_now()
         self._render_this_device()
+
+    def set_remote_access(self, enabled: bool):
+        self.preferences.remote_access = enabled
+        self._refresh_remote_status(force=True)
+        self.runtime.sync_now()
+
+    def _refresh_remote_status(self, force: bool = False):
+        """Muestra si RustDesk está instalado y su ID. Se consulta en segundo plano (tarda)."""
+        self.remote_status.setText("Buscando RustDesk…")
+
+        def show(rustdesk_id):
+            enabled = self.preferences.remote_access
+            if not rustdesk_id:
+                self.remote_status.setText(
+                    "RustDesk no está instalado en este equipo (o no se pudo leer su ID). "
+                    f'<a href="{rustdesk.DOWNLOAD_URL}">Descárgalo aquí</a> y vuelve a abrir esta pantalla.'
+                )
+            elif enabled:
+                self.remote_status.setText(
+                    f"ID {rustdesk_id}: la web mostrará «Conectar» para este equipo. "
+                    "RustDesk seguirá pidiendo su contraseña o tu aceptación aquí."
+                )
+            else:
+                self.remote_status.setText(
+                    f"RustDesk detectado (ID {rustdesk_id}). No se comparte; al desactivarlo "
+                    "se borra de tu cuenta en el próximo reporte."
+                )
+
+        run_in_background(lambda: rustdesk.get_id(force=force), on_success=show,
+                          on_error=lambda _error: show(None))
 
     def set_autostart(self, enabled: bool):
         try:

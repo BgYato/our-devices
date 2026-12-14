@@ -4,6 +4,7 @@ from PyQt6.QtCore import QSettings
 
 _LOCATION = "privacy/locationSharing"
 _WIFI_SSID = "privacy/wifiSsidSharing"
+_REMOTE_ACCESS = "privacy/remoteAccess"
 _RUN_IN_BACKGROUND = "behavior/runInBackgroundOnClose"
 _SYNC_PAUSED = "behavior/syncPaused"
 
@@ -51,6 +52,15 @@ class Preferences:
     @wifi_ssid_sharing.setter
     def wifi_ssid_sharing(self, value: bool) -> None:
         self._settings.setValue(_WIFI_SSID, bool(value))
+
+    @property
+    def remote_access(self) -> bool:
+        """Compartir el ID de RustDesk para conectarse desde la web. Apagado por defecto."""
+        return self._get(_REMOTE_ACCESS, False)
+
+    @remote_access.setter
+    def remote_access(self, value: bool) -> None:
+        self._settings.setValue(_REMOTE_ACCESS, bool(value))
 
     @property
     def run_in_background(self) -> bool:
