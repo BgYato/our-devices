@@ -6,6 +6,7 @@
 /our-devices-backend/
 /our-devices-client/
 /our-devices-frontend/
+/remote-access/
 /admin.ps1
 /*.code-workspace
 

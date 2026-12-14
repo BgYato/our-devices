@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Ylianst/MeshCentral/master/meshcentral-config-schema.json",
+  "__comment__": "Generado por render-config.mjs en cada arranque: no edites meshcentral-data/config.json a mano.",
+  "settings": {
+    "cert": "${MESHCENTRAL_HOSTNAME}",
+    "_comment_proxy": "Cloudflare Tunnel termina el TLS y llega por HTTP al puerto 4430; afuera se ve el 443.",
+    "port": 4430,
+    "aliasPort": 443,
+    "redirPort": 0,
+    "mpsPort": 0,
+    "tlsOffload": true,
+    "trustedProxy": "loopback,linklocal,uniquelocal",
+    "sessionSecure": true,
+    "sessionKey": "${MESHCENTRAL_SESSION_KEY}",
+    "_comment_keepalive": "Cloudflare corta websockets sin tráfico a los ~100 s.",
+    "agentPong": 60,
+    "browserPong": 60,
+    "WebRTC": false,
+    "selfUpdate": false,
+    "allowFraming": false,
+    "allowLoginToken": false
+  },
+  "domains": {
+    "": {
+      "title": "Acceso remoto",
+      "title2": "Our Devices",
+      "newAccounts": false,
+      "showPasswordLogin": "${MESHCENTRAL_PASSWORD_LOGIN}",
+      "_comment_certurl": "Los agentes ven el certificado de Cloudflare, no el de MeshCentral: el servidor lo descarga de aquí (y lo vuelve a descargar si Cloudflare lo rota).",
+      "certUrl": "https://${MESHCENTRAL_HOSTNAME}:443/",
+      "authStrategies": {
+        "oidc": {
+          "issuer": { "issuer": "${MESHCENTRAL_OIDC_ISSUER}" },
+          "client": {
+            "client_id": "${MESHCENTRAL_OIDC_CLIENT_ID}",
+            "client_secret": "${MESHCENTRAL_OIDC_CLIENT_SECRET}",
+            "redirect_uri": "https://${MESHCENTRAL_HOSTNAME}/auth-oidc-callback",
+            "post_logout_redirect_uri": "https://${MESHCENTRAL_HOSTNAME}/login"
+          },
+          "custom": {
+            "scope": ["openid", "profile", "email"],
+            "buttonText": "Entrar con Cuenta bgyato"
+          },
+          "_comment_groups": "Roles de la app en Cuenta bgyato (claim roles): admin, o el superadmin de Cuenta bgyato, administran MeshCentral.",
+          "groups": {
+            "claim": "roles",
+            "scope": "openid",
+            "siteadmin": ["admin", "superadmin"],
+            "revokeAdmin": true
+          },
+          "newAccounts": true
+        }
+      }
+    }
+  }
+}

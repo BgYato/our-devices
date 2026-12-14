@@ -76,6 +76,34 @@ services:
         aliases:
           - ourdevices-frontend
 
+  # Acceso remoto desde el navegador (MeshCentral). Opcional: arranca solo con el perfil
+  # remote-access, cuando el .env tenga las variables MESHCENTRAL_* (ver README).
+  # Se publica por el túnel central de Cloudflare: Public Hostname -> http://ourdevices-meshcentral:4430
+  meshcentral:
+    build:
+      context: ./remote-access
+    restart: unless-stopped
+    environment:
+      MESHCENTRAL_HOSTNAME: ${MESHCENTRAL_HOSTNAME:-}
+      MESHCENTRAL_OIDC_ISSUER: ${MESHCENTRAL_OIDC_ISSUER:-https://auth.bgyato.com}
+      MESHCENTRAL_OIDC_CLIENT_ID: ${MESHCENTRAL_OIDC_CLIENT_ID:-}
+      MESHCENTRAL_OIDC_CLIENT_SECRET: ${MESHCENTRAL_OIDC_CLIENT_SECRET:-}
+      MESHCENTRAL_SESSION_KEY: ${MESHCENTRAL_SESSION_KEY:-}
+      MESHCENTRAL_PASSWORD_LOGIN: ${MESHCENTRAL_PASSWORD_LOGIN:-false}
+    volumes:
+      - meshcentral_data:/opt/meshcentral/meshcentral-data
+      - meshcentral_files:/opt/meshcentral/meshcentral-files
+      - meshcentral_backups:/opt/meshcentral/meshcentral-backups
+    # Sin puertos publicados: solo el túnel llega a él, por la red cloudflare-tunnel.
+    networks:
+      cloudflare-tunnel:
+        aliases:
+          - ourdevices-meshcentral
+    expose:
+      - "4430"
+    profiles:
+      - remote-access
+
   cloudflared:
     image: cloudflare/cloudflared:latest
     command: tunnel --no-autoupdate run
@@ -90,6 +118,12 @@ services:
 volumes:
   mysql_data:
     name: our-devices_mysql-data
+  meshcentral_data:
+    name: our-devices_meshcentral-data
+  meshcentral_files:
+    name: our-devices_meshcentral-files
+  meshcentral_backups:
+    name: our-devices_meshcentral-backups
 
 networks:
   cloudflare-tunnel:

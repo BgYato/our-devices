@@ -47,6 +47,8 @@ our-devices/
 │   ├── package.json
 │   └── ...
 │
+├── remote-access/         # MeshCentral: escritorio remoto desde el navegador (opcional)
+│
 ├── our-devices-mobile/    # App móvil Expo (React Native + TypeScript)
 │   ├── app.json / eas.json
 │   ├── modules/            # módulo nativo device-metrics
@@ -356,6 +358,54 @@ La conexión la hace RustDesk, cifrada de punta a punta. El equipo remoto sigue 
 - **Otros sistemas:** la instalación automática es para Windows de 64 bits; en Linux y macOS se instala RustDesk a mano y OurDevices lo detecta.
 - **Servidores:** por defecto se usan los servidores públicos de RustDesk. Un servidor propio necesita los puertos 21115–21119 abiertos, que no pasan por Cloudflare Tunnel.
 - **Licencia:** RustDesk es AGPL-3.0. OurDevices descarga e instala el programa oficial sin modificarlo y lo controla solo por línea de comandos; su código está en https://github.com/rustdesk/rustdesk.
+
+### 🌐 Acceso remoto desde el navegador (MeshCentral)
+
+Con [MeshCentral](https://github.com/Ylianst/MeshCentral) (Apache-2.0) el equipo que vas a controlar lleva un agente y tú entras **desde cualquier navegador**, sin instalar nada donde estás. Corre en el servicio `meshcentral` del `compose.yaml` (carpeta `remote-access/`), con el perfil `remote-access`: no arranca hasta que lo pidas.
+
+- **Sin `cloudflared` propio:** se publica por el túnel central. El servicio entra a la red `cloudflare-tunnel` con el alias `ourdevices-meshcentral` y no publica puertos.
+- **Login con Cuenta bgyato:** el login local de MeshCentral queda oculto. El superadmin de Cuenta bgyato y quien tenga el rol `admin` en la app administran MeshCentral; quien tenga acceso con otro rol entra como usuario normal, sin equipos hasta que un admin le comparta un grupo.
+- **Configuración:** `config.json` se genera en cada arranque desde `remote-access/config.template.json` y las variables `MESHCENTRAL_*` del `.env`. No lo edites dentro del volumen: cambia la plantilla y reconstruye.
+
+#### Montarlo
+
+1. **Subdominio en el túnel central.** En Cloudflare Zero Trust, en tu túnel, añade un **Public Hostname**: `remote.bgyato.com` (o el que elijas) → servicio `HTTP` → `ourdevices-meshcentral:4430`.
+2. **App en Cuenta bgyato.** En el servidor de auth:
+   ```bash
+   docker exec -it auth-bgyato node scripts/create-app.js --name "Acceso remoto" \
+     --redirect https://remote.bgyato.com/auth-oidc-callback \
+     --logout https://remote.bgyato.com/login --home https://remote.bgyato.com/ \
+     --access restricted --roles admin,user --role user
+   ```
+   Imprime `AUTH_CLIENT_ID` y `AUTH_CLIENT_SECRET` (el secreto se muestra una sola vez). También puedes crearla desde **Aplicaciones** en la web de Cuenta bgyato: confidencial, con esas mismas URLs. El superadmin de Cuenta bgyato ya entra como administrador; a otras personas dales acceso a la app desde Cuenta bgyato (rol `admin` o `user`).
+3. **Variables en el `.env` de Our Devices:**
+   ```env
+   MESHCENTRAL_HOSTNAME=remote.bgyato.com
+   MESHCENTRAL_OIDC_ISSUER=https://auth.bgyato.com
+   MESHCENTRAL_OIDC_CLIENT_ID=<AUTH_CLIENT_ID>
+   MESHCENTRAL_OIDC_CLIENT_SECRET=<AUTH_CLIENT_SECRET>
+   MESHCENTRAL_SESSION_KEY=<openssl rand -hex 32>
+   ```
+4. **Arrancar:**
+   ```bash
+   docker compose --profile remote-access up -d --build meshcentral
+   docker compose logs -f meshcentral
+   ```
+   El primer arranque genera certificados y descarga los agentes (~100 MB) al volumen `our-devices_meshcentral-data`; tarda unos minutos.
+5. **Entrar** en `https://remote.bgyato.com` → **Entrar con Cuenta bgyato**.
+6. **Crear el grupo de equipos:** en MeshCentral, **Agregar grupo de dispositivos** (tipo "Administrar usando un agente de software"), por ejemplo `Our Devices`.
+
+#### Añadir un equipo y conectarte
+
+- **Añadir:** en el grupo, **Agregar agente** → Windows → descarga el instalador en el equipo y ejecútalo (pide permiso de administrador una vez). El equipo aparece en el grupo con su nombre de Windows.
+- **Conectarte:** desde cualquier navegador, entra a `https://remote.bgyato.com`, abre el equipo y elige **Escritorio**. También tienes **Terminal** y **Archivos**.
+
+#### Notas
+
+- **Agentes detrás de Cloudflare:** los agentes ven el certificado de Cloudflare, no el de MeshCentral. Por eso `certUrl` apunta al propio dominio: MeshCentral descarga ese certificado y, si Cloudflare lo rota, lo vuelve a descargar. El agente sigue verificando la identidad del servidor con su propio certificado.
+- **Si Cuenta bgyato no está disponible:** `MESHCENTRAL_PASSWORD_LOGIN=true` muestra el login local tras reiniciar el servicio. Solo sirve si antes creaste un usuario local desde MeshCentral (**Mi cuenta → Usuarios**).
+- **Copias de seguridad:** los datos (usuarios, grupos, certificados) viven en el volumen `our-devices_meshcentral-data`. Si pierdes los certificados, hay que reinstalar los agentes.
+- **Versión:** la imagen está fijada en `remote-access/Dockerfile`. Para actualizar, cambia la versión, reconstruye y prueba el login.
 
 ### 🔔 Alertas por dispositivo
 
