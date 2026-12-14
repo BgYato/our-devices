@@ -4,6 +4,15 @@ server:
 spring:
   application:
     name: our-devices-backend
+  # SMTP para las alertas: SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME y SPRING_MAIL_PASSWORD
+  # se leen del entorno. Sin SPRING_MAIL_HOST no se crea el cliente de correo.
+  mail:
+    properties:
+      mail.smtp.auth: ${SPRING_MAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SPRING_MAIL_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
   datasource:
     url: jdbc:mysql://localhost:3306/our_devices?useSSL=false&serverTimezone=UTC
     username: root
@@ -31,6 +40,17 @@ logging:
     org.hibernate.SQL: ${LOG_SQL_LEVEL:INFO}
 
 app:
+  alerts:
+    # Alertas por dispositivo (Mi cuenta → Alertas). Sin correo ni Telegram configurados, no se revisa nada.
+    check-interval: ${APP_ALERTS_CHECK_INTERVAL:PT5M}
+    zone: ${APP_ALERTS_ZONE:America/Bogota}
+    # Remitente de los correos; además hay que configurar SPRING_MAIL_HOST/PORT/USERNAME/PASSWORD.
+    mail-from: ${APP_ALERTS_MAIL_FROM:}
+    telegram:
+      # Token del bot de @BotFather. Vacío = Telegram deshabilitado.
+      bot-token: ${APP_ALERTS_TELEGRAM_BOT_TOKEN:}
+      # Usuario del bot (sin @), para mostrar el enlace en la web.
+      bot-username: ${APP_ALERTS_TELEGRAM_BOT_USERNAME:}
   stats:
     # Credencial del panel de servicios para /internal/stats y /internal/reports-health.
     # Vacía = esos endpoints responden 404 (deshabilitados).
@@ -40,6 +60,10 @@ app:
 
 # Solo /actuator/health, sin detalles: el panel lo consulta para saber si la API y MySQL responden.
 management:
+  health:
+    # Un SMTP caído no debe marcar la API como caída en el panel de servicios.
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:

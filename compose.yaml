@@ -36,6 +36,14 @@ services:
       # Credencial del panel de servicios para /internal/stats (vacía = deshabilitado).
       APP_STATS_TOKEN: ${APP_STATS_TOKEN:-}
       APP_STATS_MAX_SILENCE_MINUTES: ${APP_STATS_MAX_SILENCE_MINUTES:-180}
+      # Alertas por dispositivo: correo (SMTP) y/o Telegram. Vacíos = ese medio deshabilitado.
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-587}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+      APP_ALERTS_MAIL_FROM: ${APP_ALERTS_MAIL_FROM:-}
+      APP_ALERTS_TELEGRAM_BOT_TOKEN: ${APP_ALERTS_TELEGRAM_BOT_TOKEN:-}
+      APP_ALERTS_TELEGRAM_BOT_USERNAME: ${APP_ALERTS_TELEGRAM_BOT_USERNAME:-}
     depends_on:
       db:
         condition: service_healthy

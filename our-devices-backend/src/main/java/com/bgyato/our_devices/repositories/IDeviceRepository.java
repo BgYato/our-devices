@@ -2,10 +2,14 @@ package com.bgyato.our_devices.repositories;
 
 import com.bgyato.our_devices.models.entities.DeviceEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
@@ -47,4 +51,14 @@ public interface IDeviceRepository extends JpaRepository<DeviceEntity, String> {
     @Query("select t.name, count(d) from DeviceEntity d left join d.deviceType t where d.isDeleted = false group by t.name")
     List<Object[]> countByType();
 
+
+    @Modifying
+    @Transactional
+    @Query("update DeviceEntity d set d.offlineAlertSentAt = :sentAt where d.id in :ids")
+    int markOfflineAlertSent(@Param("ids") Collection<String> ids, @Param("sentAt") Instant sentAt);
+
+    @Modifying
+    @Transactional
+    @Query("update DeviceEntity d set d.lowBatteryAlertSentAt = :sentAt where d.id in :ids")
+    int markLowBatteryAlertSent(@Param("ids") Collection<String> ids, @Param("sentAt") Instant sentAt);
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../service/authService";
+import AlertSettingsCard from "../components/AlertSettingsCard";
 
 function ProfilePage() {
   const [user, setUser] = useState(null);
@@ -53,6 +54,14 @@ function ProfilePage() {
             </div>
           </dl>
         )}
+
+        <section className="mt-10" aria-labelledby="alerts-title">
+          <h2 id="alerts-title" className="text-2xl font-semibold text-blue-200 mb-2">Alertas</h2>
+          <p className="mb-6 text-gray-400">
+            Te avisamos si un dispositivo deja de reportar o se está quedando sin batería.
+          </p>
+          <AlertSettingsCard />
+        </section>
       </main>
     </div>
   );

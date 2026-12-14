@@ -6,14 +6,15 @@
 
 ## 📌 Características principales
 - **Backend (API en Java con Spring Boot):**
-  - Manejo de usuarios, autenticación con JWT.
+  - Usuarios de Cuenta bgyato (OIDC): valida sus access tokens y crea/vincula la cuenta local.
   - Gestión de dispositivos limitada a la cuenta autenticada.
+  - Alertas por correo o Telegram cuando un dispositivo deja de reportar o se queda sin batería.
   - Heartbeat del agente con estado calculado por el servidor y telemetría más reciente.
   - Endpoints seguros y documentados.
 - **Cliente de escritorio (Python + PyQt6):**
   - Panel centrado en «Este equipo»: estado del envío, último reporte, qué se comparte y métricas.
   - Agente en segundo plano que reporta cada 30 segundos con una credencial propia del equipo,
-    así sigue funcionando aunque la sesión del usuario (24 h) expire.
+    así sigue funcionando aunque la sesión del usuario expire.
   - Bandeja del sistema con pausa del envío, inicio automático con el sistema y registros en archivo.
 - **Frontend web (React/Vite):**
   - Dashboard interactivo para visualizar dispositivos.
@@ -341,6 +342,22 @@ Configuración en el panel:
 3. Crea dos servicios HTTP en el panel:
    - **OurDevices API:** `http://ourdevices-frontend/actuator/health`, palabra clave `UP`.
    - **OurDevices reportes:** `http://ourdevices-frontend/internal/reports-health?token=<credencial>`. Avisa cuando los dispositivos dejan de reportar, aunque la web siga arriba.
+
+### 🔔 Alertas por dispositivo
+
+Cada usuario las configura en **Mi cuenta → Alertas** de la web:
+
+- **Sin reportar:** un dispositivo lleva N horas (1–168) sin enviar nada.
+- **Batería baja:** el nivel está en el umbral o por debajo (5–50 %), el equipo informa que *no* está cargando y el dato tiene menos de una hora. Los equipos que no informan si cargan (PC sin batería) no generan esta alerta.
+
+El servidor revisa cada 5 minutos (`APP_ALERTS_CHECK_INTERVAL`) y envía **un solo mensaje por usuario** con todo lo nuevo. Cada alerta sale una vez por episodio: la de conexión vuelve a armarse cuando el dispositivo reporta de nuevo, y la de batería cuando carga o sube 5 puntos por encima del umbral. Los equipos que llevan más de 7 días callados no avisan, para que al activar las alertas no llegue un correo por cada equipo olvidado. Cada dispositivo se puede silenciar desde la misma pantalla. Si ningún medio entrega el mensaje, se reintenta en la siguiente revisión.
+
+Medios (configura al menos uno en el `.env` de la raíz; sin ninguno no se revisa nada):
+
+- **Correo:** `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` (587 con STARTTLS), `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` y `APP_ALERTS_MAIL_FROM`. Sirve el mismo SMTP de Cuenta bgyato. Llega al correo de la cuenta.
+- **Telegram:** crea un bot con @BotFather y define `APP_ALERTS_TELEGRAM_BOT_TOKEN` y `APP_ALERTS_TELEGRAM_BOT_USERNAME` (sin @). Cada usuario escribe `/start` al bot y pega su chat ID en la web.
+
+**Enviar prueba** manda un mensaje por cada medio activo y muestra el resultado (máximo una vez cada 30 s). Un SMTP caído no afecta `/actuator/health`. La hora de los mensajes usa `APP_ALERTS_ZONE` (por defecto `America/Bogota`).
 
 ### Otros archivos
 - **Backend:** variables de entorno (`application.yml`).

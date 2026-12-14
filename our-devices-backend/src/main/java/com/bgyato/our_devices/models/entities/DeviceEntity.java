@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.UuidGenerator;
 
+import java.time.Instant;
 import java.util.Date;
 
 @Entity
@@ -76,6 +77,17 @@ public class DeviceEntity {
 
     @Temporal(TemporalType.TIMESTAMP)
     private Date lastSeen;
+
+    // 🔹 Alertas: el dueño puede silenciarlas por dispositivo. Las fechas evitan repetir
+    // la misma alerta: una por episodio (hasta que vuelva a reportar o a cargar).
+    @Column(name = "alerts_muted", columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private boolean alertsMuted;
+
+    @Column(name = "offline_alert_sent_at")
+    private Instant offlineAlertSentAt;
+
+    @Column(name = "low_battery_alert_sent_at")
+    private Instant lowBatteryAlertSentAt;
 
     @Temporal(TemporalType.TIMESTAMP)
     private Date dateCreation;
