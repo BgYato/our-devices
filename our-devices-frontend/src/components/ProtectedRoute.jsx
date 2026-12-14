@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { getActiveUser } from "../config/oidc";
 
 const ProtectedRoute = () => {
   const [authenticated, setAuthenticated] = useState(null);
+  const location = useLocation();
 
   useEffect(() => {
     let active = true;
@@ -24,7 +25,8 @@ const ProtectedRoute = () => {
     return <div className="p-8 text-center text-slate-400">Verificando acceso…</div>;
   }
 
-  if (!authenticated) return <Navigate to="/login" replace />;
+  // Tras iniciar sesión se vuelve a la página pedida.
+  if (!authenticated) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
 
   return <Outlet />;
 };

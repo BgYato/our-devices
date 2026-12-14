@@ -1,5 +1,5 @@
 import axiosInstance from "../config/axiosConfig";
-import { userManager } from "../config/oidc";
+import { markSignedOut, userManager } from "../config/oidc";
 
 export const getCurrentUser = async () => {
   try {
@@ -10,4 +10,8 @@ export const getCurrentUser = async () => {
   }
 };
 
-export const logout = () => userManager.signoutRedirect();
+/** Cierra la sesión aquí y en Cuenta bgyato; al volver a /login no se intenta entrar solo. */
+export const logout = () => {
+  markSignedOut();
+  return userManager.signoutRedirect();
+};

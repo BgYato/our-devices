@@ -1,21 +1,32 @@
-import { useState } from "react";
-import { oidcConfigured, userManager } from "./config/oidc";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { canTrySilent, oidcConfigured, signIn } from "./config/oidc";
 
 function App() {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const returnTo = location.state?.from;
+  // Sin "manual" (lo pone el retorno de un intento silencioso fallido) ni cierre de sesión reciente,
+  // se intenta entrar directo con la sesión de Cuenta bgyato.
+  const [trySilent] = useState(() => oidcConfigured && !params.has("manual") && canTrySilent());
+  const [loading, setLoading] = useState(trySilent);
+  const [error, setError] = useState(params.get("error") || "");
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!trySilent || started.current) return;
+    started.current = true;
+    signIn({ silent: true, returnTo }).catch(() => setLoading(false));
+  }, [trySilent, returnTo]);
 
   const handleLogin = async () => {
     setLoading(true);
     setError("");
-
     try {
-      await userManager.signinRedirect();
+      await signIn({ returnTo });
     } catch {
       setError("No se pudo iniciar el acceso con Cuenta bgyato.");
       setLoading(false);
-    } finally {
-      if (!oidcConfigured) setLoading(false);
     }
   };
 

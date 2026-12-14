@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { userManager } from "../config/oidc";
+import { NEEDS_INTERACTION, safeReturnTo, userManager } from "../config/oidc";
 
 function AuthCallback() {
   const navigate = useNavigate();
@@ -11,8 +11,22 @@ function AuthCallback() {
     if (started.current) return;
     started.current = true;
     userManager.signinRedirectCallback()
-      .then(() => navigate("/dashboard", { replace: true }))
-      .catch(() => setFailed(true));
+      .then((user) => navigate(safeReturnTo(user?.state?.returnTo), { replace: true }))
+      .catch((error) => {
+        const returnTo = safeReturnTo(error?.state?.returnTo);
+        const state = returnTo === "/dashboard" ? undefined : { from: returnTo };
+        // Inicio silencioso sin sesión en Cuenta bgyato: se muestra el botón, sin error.
+        if (NEEDS_INTERACTION.includes(error?.error)) {
+          navigate("/login?manual=1", { replace: true, state });
+          return;
+        }
+        if (error?.error === "access_denied") {
+          const message = error.error_description || "Tu cuenta no tiene acceso a Our Devices.";
+          navigate(`/login?manual=1&error=${encodeURIComponent(message)}`, { replace: true, state });
+          return;
+        }
+        setFailed(true);
+      });
   }, [navigate]);
 
   return (
