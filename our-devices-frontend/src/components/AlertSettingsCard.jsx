@@ -23,6 +23,8 @@ const TEST_RESULT = {
   disabled: "no activado",
   unavailable: "no configurado en el servidor",
 };
+// Página de la cuenta en Cuenta bgyato, donde se agrega y se confirma el correo.
+const ACCOUNT_URL = `${(import.meta.env.VITE_OIDC_ISSUER || "").replace(/\/+$/, "")}/account`;
 const CHANNEL_LABEL = { email: "Correo", telegram: "Telegram" };
 
 const pickForm = (settings) =>
@@ -165,10 +167,17 @@ function AlertSettingsCard() {
             disabled={!settings.emailAvailable || !settings.email} className="h-4 w-4 accent-blue-500"
           />
           <span>
-            Correo{settings.email ? ` a ${settings.email}` : " (tu cuenta no tiene correo)"}
+            Correo{settings.email ? ` a ${settings.email}` : " (sin correo confirmado)"}
             {!settings.emailAvailable && " — no configurado en el servidor"}
           </span>
         </label>
+        {settings.emailAvailable && !settings.email && (
+          <p className="ml-6 text-sm text-gray-400">
+            Solo se usa un correo confirmado en Cuenta bgyato. Agrégalo o confírmalo en{" "}
+            <a href={ACCOUNT_URL} target="_blank" rel="noreferrer" className="text-blue-300 underline">tu cuenta</a>{" "}
+            y vuelve a abrir esta página.
+          </p>
+        )}
         <div className={settings.telegramAvailable ? "" : "opacity-50"}>
           <label className="flex flex-wrap items-center gap-2">
             <span>Telegram, chat ID</span>

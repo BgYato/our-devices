@@ -50,7 +50,7 @@ function ProfilePage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 py-4">
               <dt className="text-gray-400">Correo</dt>
-              <dd className="sm:col-span-2">{user.email || "No registrado en Cuenta bgyato"}</dd>
+              <dd className="sm:col-span-2">{user.email || "Sin correo confirmado en Cuenta bgyato"}</dd>
             </div>
           </dl>
         )}
