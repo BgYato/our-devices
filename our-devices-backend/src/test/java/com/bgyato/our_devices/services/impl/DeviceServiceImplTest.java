@@ -45,19 +45,19 @@ class DeviceServiceImplTest {
 
     @Test
     void refusesToReadAnotherUsersDevice() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
 
         assertThrows(
                 EntityNotFoundException.class,
-                () -> service.getDeviceById("device-1", "other@example.com"));
+                () -> service.getDeviceById("device-1", "other-1"));
 
         verify(deviceRepository, never()).save(any());
     }
 
     @Test
     void heartbeatUsesServerTimeAndStoresOnlyLatestTelemetry() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         DeviceTelemetryEntity currentTelemetry = DeviceTelemetryEntity.builder()
                 .id("telemetry-1")
                 .device(device)
@@ -74,7 +74,7 @@ class DeviceServiceImplTest {
         heartbeat.setCpuUsagePercent(24.5);
         heartbeat.setMemoryUsagePercent(48.0);
         heartbeat.setFreeStorageMB(512000L);
-        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner@example.com");
+        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner-1");
         DeviceHeartbeatDTO nextHeartbeat = new DeviceHeartbeatDTO();
         nextHeartbeat.setIpAddress("192.168.1.51");
         nextHeartbeat.setBatteryLevel(75);
@@ -82,7 +82,7 @@ class DeviceServiceImplTest {
         nextHeartbeat.setMemoryUsagePercent(40.0);
         nextHeartbeat.setFreeStorageMB(400000L);
         DevicesResponseDTO latestResponse = service.heartbeat(
-                nextHeartbeat, "device-1", "owner@example.com");
+                nextHeartbeat, "device-1", "owner-1");
 
         assertTrue(response.getIsOnline());
         assertNotNull(response.getLastSeen());
@@ -99,7 +99,7 @@ class DeviceServiceImplTest {
 
     @Test
     void heartbeatStoresMobileStorageAndOptInLocation() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
         when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
         when(telemetryRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -114,7 +114,7 @@ class DeviceServiceImplTest {
         heartbeat.setLocationAccuracyMeters(12.5);
         heartbeat.setLocationSharingEnabled(true);
 
-        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner@example.com");
+        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner-1");
 
         assertEquals(128000L, response.getTelemetry().getFreeStorageMB());
         assertEquals(512000L, response.getTelemetry().getTotalStorageMB());
@@ -128,7 +128,7 @@ class DeviceServiceImplTest {
 
     @Test
     void heartbeatStoresAudioAndNetworkMetricsAndClearsOptedOutSsid() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         DeviceTelemetryEntity currentTelemetry = DeviceTelemetryEntity.builder()
                 .id("telemetry-1")
                 .device(device)
@@ -147,7 +147,7 @@ class DeviceServiceImplTest {
         optedInHeartbeat.setAudioMuted(false);
 
         DevicesResponseDTO optedInResponse = service.heartbeat(
-                optedInHeartbeat, "device-1", "owner@example.com");
+                optedInHeartbeat, "device-1", "owner-1");
 
         assertEquals("WIFI", optedInResponse.getTelemetry().getNetworkType());
         assertEquals("Home Wi-Fi", optedInResponse.getTelemetry().getWifiSsid());
@@ -159,7 +159,7 @@ class DeviceServiceImplTest {
         optedOutHeartbeat.setWifiSsidSharingEnabled(false);
 
         DevicesResponseDTO optedOutResponse = service.heartbeat(
-                optedOutHeartbeat, "device-1", "owner@example.com");
+                optedOutHeartbeat, "device-1", "owner-1");
 
         assertFalse(optedOutResponse.getTelemetry().getWifiSsidSharingEnabled());
         assertNull(optedOutResponse.getTelemetry().getWifiSsid());
@@ -167,7 +167,7 @@ class DeviceServiceImplTest {
 
     @Test
     void disablingLocationSharingClearsPreviouslyStoredCoordinates() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         DeviceTelemetryEntity currentTelemetry = DeviceTelemetryEntity.builder()
                 .id("telemetry-1")
                 .device(device)
@@ -185,7 +185,7 @@ class DeviceServiceImplTest {
         DeviceHeartbeatDTO heartbeat = new DeviceHeartbeatDTO();
         heartbeat.setLocationSharingEnabled(false);
 
-        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner@example.com");
+        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner-1");
 
         assertFalse(response.getTelemetry().getLocationSharingEnabled());
         assertNull(response.getTelemetry().getLatitude());
@@ -195,12 +195,12 @@ class DeviceServiceImplTest {
 
     @Test
     void staleDeviceHeartbeatIsReportedOffline() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         device.setOnline(true);
         device.setLastSeen(Date.from(Instant.now().minusSeconds(91)));
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
 
-        DevicesResponseDTO response = service.getDeviceById("device-1", "owner@example.com");
+        DevicesResponseDTO response = service.getDeviceById("device-1", "owner-1");
 
         assertFalse(response.getIsOnline());
         assertEquals("offline", response.getStatus());
@@ -208,7 +208,7 @@ class DeviceServiceImplTest {
 
     @Test
     void backgroundHeartbeatKeepsFullMetricsAndReportsBackgroundStatus() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         DeviceTelemetryEntity stored = DeviceTelemetryEntity.builder()
                 .device(device)
                 .freeStorageMB(2048L)
@@ -230,7 +230,7 @@ class DeviceServiceImplTest {
         heartbeat.setLatitude(4.6);
         heartbeat.setLongitude(-74.08);
 
-        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner@example.com");
+        DevicesResponseDTO response = service.heartbeat(heartbeat, "device-1", "owner-1");
 
         assertEquals("background", response.getStatus());
         assertTrue(response.getIsOnline());
@@ -244,7 +244,7 @@ class DeviceServiceImplTest {
 
     @Test
     void remoteAccessIdIsStoredOnlyWhileEnabled() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
         when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
         when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -252,21 +252,21 @@ class DeviceServiceImplTest {
         DeviceHeartbeatDTO heartbeat = new DeviceHeartbeatDTO();
         heartbeat.setRemoteAccessEnabled(true);
         heartbeat.setRustdeskId("123456789");
-        assertEquals("123456789", service.heartbeat(heartbeat, "device-1", "owner@example.com").getRustdeskId());
+        assertEquals("123456789", service.heartbeat(heartbeat, "device-1", "owner-1").getRustdeskId());
 
         // Un agente que no maneja la opción (móvil, versión anterior) no toca el valor guardado.
         DeviceHeartbeatDTO legacy = new DeviceHeartbeatDTO();
-        assertEquals("123456789", service.heartbeat(legacy, "device-1", "owner@example.com").getRustdeskId());
+        assertEquals("123456789", service.heartbeat(legacy, "device-1", "owner-1").getRustdeskId());
 
         // Al desactivarlo se borra aunque el agente siga enviando el ID.
         heartbeat.setRemoteAccessEnabled(false);
-        assertNull(service.heartbeat(heartbeat, "device-1", "owner@example.com").getRustdeskId());
+        assertNull(service.heartbeat(heartbeat, "device-1", "owner-1").getRustdeskId());
         assertNull(device.getRustdeskId());
     }
 
     @Test
     void backgroundHeartbeatDoesNotTouchRemoteAccess() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         device.setRustdeskId("123456789");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
         when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
@@ -275,7 +275,7 @@ class DeviceServiceImplTest {
         DeviceHeartbeatDTO heartbeat = new DeviceHeartbeatDTO();
         heartbeat.setBackground(true);
         heartbeat.setRemoteAccessEnabled(false);
-        service.heartbeat(heartbeat, "device-1", "owner@example.com");
+        service.heartbeat(heartbeat, "device-1", "owner-1");
 
         assertEquals("123456789", device.getRustdeskId());
     }
@@ -293,13 +293,13 @@ class DeviceServiceImplTest {
 
     @Test
     void foregroundHeartbeatClearsBackgroundFlag() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         device.setBackground(true);
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
         when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.empty());
         when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        DevicesResponseDTO response = service.heartbeat(new DeviceHeartbeatDTO(), "device-1", "owner@example.com");
+        DevicesResponseDTO response = service.heartbeat(new DeviceHeartbeatDTO(), "device-1", "owner-1");
 
         assertFalse(device.isBackground());
         assertEquals("online", response.getStatus());
@@ -307,12 +307,12 @@ class DeviceServiceImplTest {
 
     @Test
     void disconnectImmediatelyMarksDeviceOffline() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         device.setOnline(true);
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
         when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service.disconnect("device-1", "owner@example.com");
+        service.disconnect("device-1", "owner-1");
 
         assertFalse(device.isOnline());
         verify(deviceRepository).save(device);
@@ -327,7 +327,7 @@ class DeviceServiceImplTest {
                 .lastName("User")
                 .build();
         DeviceTypeEntity laptop = DeviceTypeEntity.builder().id("type-laptop").name("Laptop").build();
-        when(userRepository.findByEmailAndIsDeletedFalse("owner@example.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdAndIsDeletedFalse("owner-1")).thenReturn(Optional.of(user));
         when(deviceRepository.findByUser_IdAndNameIgnoreCaseAndIsDeletedFalse("owner-1", "Laptop test"))
                 .thenReturn(Optional.empty());
         when(deviceTypeRepository.findByNameIgnoreCaseAndIsDeletedFalse("Laptop"))
@@ -338,7 +338,7 @@ class DeviceServiceImplTest {
         DevicesCreateDTO dto = new DevicesCreateDTO();
         dto.setName("Laptop test");
         dto.setDeviceTypeName("Laptop");
-        DevicesResponseDTO response = service.saveDevice(dto, "owner@example.com");
+        DevicesResponseDTO response = service.saveDevice(dto, "owner-1");
 
         assertEquals("Laptop", response.getDeviceTypeName());
         verify(deviceTypeRepository).save(any(DeviceTypeEntity.class));
@@ -346,18 +346,18 @@ class DeviceServiceImplTest {
 
     @Test
     void infersDesktopTypeForLegacyDeviceWithoutType() {
-        DeviceEntity device = deviceOwnedBy("owner@example.com");
+        DeviceEntity device = deviceOwnedBy("owner-1");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
 
-        DevicesResponseDTO response = service.getDeviceById("device-1", "owner@example.com");
+        DevicesResponseDTO response = service.getDeviceById("device-1", "owner-1");
 
         assertEquals("Escritorio", response.getDeviceTypeName());
     }
 
-    private DeviceEntity deviceOwnedBy(String email) {
+    private DeviceEntity deviceOwnedBy(String userId) {
         UserEntity user = UserEntity.builder()
-                .id("owner-1")
-                .email(email)
+                .id(userId)
+                .email("owner@example.com")
                 .firstName("Test")
                 .lastName("User")
                 .build();

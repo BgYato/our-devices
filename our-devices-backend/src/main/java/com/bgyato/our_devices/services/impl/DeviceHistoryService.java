@@ -91,9 +91,9 @@ public class DeviceHistoryService {
     }
 
     @Transactional
-    public DeviceHistoryResponseDTO getHistory(String deviceId, String email, int hours) {
+    public DeviceHistoryResponseDTO getHistory(String deviceId, String userId, int hours) {
         DeviceEntity device = deviceRepository.findByIdAndIsDeletedFalse(deviceId)
-                .filter(owned -> owned.getUser().getEmail().equalsIgnoreCase(email))
+                .filter(owned -> owned.getUser().getId().equals(userId))
                 .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado."));
         Instant to = Instant.now();
         Instant from = to.minus(Duration.ofHours(Math.max(1, Math.min(hours, MAX_HOURS))));

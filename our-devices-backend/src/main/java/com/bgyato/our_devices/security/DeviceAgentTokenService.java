@@ -33,12 +33,12 @@ public class DeviceAgentTokenService {
 
     private final IDeviceRepository deviceRepository;
 
-    public record AgentIdentity(String deviceId, String ownerEmail) {
+    public record AgentIdentity(String deviceId, String ownerId) {
     }
 
     @Transactional
-    public String issue(String deviceId, String ownerEmail) {
-        DeviceEntity device = findOwnedDevice(deviceId, ownerEmail);
+    public String issue(String deviceId, String ownerId) {
+        DeviceEntity device = findOwnedDevice(deviceId, ownerId);
         byte[] bytes = new byte[TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         String token = TOKEN_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -48,8 +48,8 @@ public class DeviceAgentTokenService {
     }
 
     @Transactional
-    public void revoke(String deviceId, String ownerEmail) {
-        DeviceEntity device = findOwnedDevice(deviceId, ownerEmail);
+    public void revoke(String deviceId, String ownerId) {
+        DeviceEntity device = findOwnedDevice(deviceId, ownerId);
         device.setAgentTokenHash(null);
         deviceRepository.save(device);
     }
@@ -60,7 +60,7 @@ public class DeviceAgentTokenService {
             return Optional.empty();
         }
         return deviceRepository.findActiveByAgentTokenHash(hash(token))
-                .map(device -> new AgentIdentity(device.getId(), device.getUser().getEmail()));
+                .map(device -> new AgentIdentity(device.getId(), device.getUser().getId()));
     }
 
     static String hash(String token) {
@@ -72,9 +72,9 @@ public class DeviceAgentTokenService {
         }
     }
 
-    private DeviceEntity findOwnedDevice(String deviceId, String ownerEmail) {
+    private DeviceEntity findOwnedDevice(String deviceId, String ownerId) {
         return deviceRepository.findByIdAndIsDeletedFalse(deviceId)
-                .filter(device -> device.getUser().getEmail().equalsIgnoreCase(ownerEmail))
+                .filter(device -> device.getUser().getId().equals(ownerId))
                 .orElseThrow(() -> new EntityNotFoundException("No se encontró el dispositivo."));
     }
 }

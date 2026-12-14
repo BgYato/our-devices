@@ -44,9 +44,9 @@ class DeviceTokenAuthenticationFilterTest {
 
     private void validToken() {
         when(tokenService.authenticate(TOKEN))
-                .thenReturn(Optional.of(new AgentIdentity("device-1", "owner@example.com")));
-        when(userDetailsService.loadUserByUsername("owner@example.com"))
-                .thenReturn(User.withUsername("owner@example.com").password("x").roles("USER", "ADMIN").build());
+                .thenReturn(Optional.of(new AgentIdentity("device-1", "owner-1")));
+        when(userDetailsService.loadUserByUsername("owner-1"))
+                .thenReturn(User.withUsername("owner-1").password("x").roles("USER", "ADMIN").build());
     }
 
     @Test
@@ -59,7 +59,7 @@ class DeviceTokenAuthenticationFilterTest {
 
         assertNotNull(chain.getRequest());
         var authentication = SecurityContextHolder.getContext().getAuthentication();
-        assertEquals("owner@example.com", authentication.getName());
+        assertEquals("owner-1", authentication.getName());
         assertEquals(java.util.List.of(DeviceTokenAuthenticationFilter.AGENT_ROLE),
                 authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
     }

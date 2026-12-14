@@ -30,8 +30,10 @@ public class UserServiceImpl implements IUserService {
     private final OidcUserInfoClient oidcUserInfoClient;
 
     @Override
-    public UsersResponseDTO getCurrentUser(String email) {
-        return modelMapper.map(findActiveByEmail(email), UsersResponseDTO.class);
+    public UsersResponseDTO getCurrentUser(String userId) {
+        UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
+                .orElseThrow(() -> new EntityNotFoundException("No se encontró al usuario."));
+        return modelMapper.map(user, UsersResponseDTO.class);
     }
 
     @Override
@@ -98,10 +100,6 @@ public class UserServiceImpl implements IUserService {
         );
     }
 
-    private UserEntity findActiveByEmail(String email) {
-        return userRepository.findByEmailAndIsDeletedFalse(email)
-                .orElseThrow(() -> new EntityNotFoundException("No se encontró al usuario con dicho correo."));
-    }
 
     private UserEntity syncOidcProfile(UserEntity user, Map<String, Object> profile, String verifiedEmail) {
         boolean changed = false;

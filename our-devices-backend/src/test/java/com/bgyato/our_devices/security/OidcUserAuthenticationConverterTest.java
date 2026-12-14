@@ -40,7 +40,7 @@ class OidcUserAuthenticationConverterTest {
     private final Jwt jwt = Jwt.withTokenValue("token").header("alg", "RS256").subject("sub-1")
             .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
     private final UserEntity jane = UserEntity.builder().id("u1").email("jane@example.com").oidcSubject("sub-1").build();
-    private final UserDetails janeDetails = User.withUsername("jane@example.com").password("!oidc").roles("USER").build();
+    private final UserDetails janeDetails = User.withUsername("u1").password("!oidc").roles("USER").build();
 
     @AfterEach
     void clear() {
@@ -50,7 +50,7 @@ class OidcUserAuthenticationConverterTest {
     @Test
     void linkedUserBecomesTheLocalPrincipalWithoutCallingUserinfo() {
         when(repository.findByOidcSubject("sub-1")).thenReturn(Optional.of(jane));
-        when(userDetailsService.loadUserByUsername("jane@example.com")).thenReturn(janeDetails);
+        when(userDetailsService.loadUserByUsername("u1")).thenReturn(janeDetails);
 
         AbstractAuthenticationToken auth = converter.convert(jwt);
 
@@ -61,23 +61,34 @@ class OidcUserAuthenticationConverterTest {
         verifyNoInteractions(userService);
     }
 
+    /** Una Cuenta bgyato sin correo también entra: el principal es el id local. */
+    @Test
+    void acceptsAccountsWithoutEmail() {
+        UserEntity noEmail = UserEntity.builder().id("u2").oidcSubject("sub-1").build();
+        when(repository.findByOidcSubject("sub-1")).thenReturn(Optional.of(noEmail));
+        when(userDetailsService.loadUserByUsername("u2"))
+                .thenReturn(User.withUsername("u2").password("!oidc").roles("USER").build());
+
+        assertEquals("u2", converter.convert(jwt).getName());
+    }
+
     /** ProviderManager llama a eraseCredentials() tras autenticar: el token debe seguir ahí para /users/me. */
     @Test
     void tokenSurvivesCredentialErasure() {
         when(repository.findByOidcSubject("sub-1")).thenReturn(Optional.of(jane));
-        when(userDetailsService.loadUserByUsername("jane@example.com")).thenReturn(janeDetails);
+        when(userDetailsService.loadUserByUsername("u1")).thenReturn(janeDetails);
 
         AbstractAuthenticationToken auth = converter.convert(jwt);
         auth.eraseCredentials();
 
         assertSame(jwt, auth.getCredentials());
-        assertEquals("jane@example.com", auth.getName());
+        assertEquals("u1", auth.getName());
     }
 
     @Test
     void unknownSubjectIsProvisionedOnFirstRequest() {
         when(repository.findByOidcSubject("sub-1")).thenReturn(Optional.empty(), Optional.of(jane));
-        when(userDetailsService.loadUserByUsername("jane@example.com")).thenReturn(janeDetails);
+        when(userDetailsService.loadUserByUsername("u1")).thenReturn(janeDetails);
 
         assertSame(janeDetails, converter.convert(jwt).getPrincipal());
         verify(userService).getCurrentUser(jwt);
@@ -98,9 +109,9 @@ class OidcUserAuthenticationConverterTest {
     @Test
     void devicesEndpointsReceiveTheLocalUserWithAnOidcToken() throws Exception {
         when(repository.findByOidcSubject("sub-1")).thenReturn(Optional.of(jane));
-        when(userDetailsService.loadUserByUsername("jane@example.com")).thenReturn(janeDetails);
+        when(userDetailsService.loadUserByUsername("u1")).thenReturn(janeDetails);
         IDeviceService devices = mock(IDeviceService.class);
-        when(devices.getDevicesForCurrentUser("jane@example.com")).thenReturn(List.of());
+        when(devices.getDevicesForCurrentUser("u1")).thenReturn(List.of());
         MockMvc mvc = MockMvcBuilders.standaloneSetup(
                         new DevicesController(devices, mock(DeviceAgentTokenService.class), mock(DeviceHistoryService.class)))
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
@@ -108,6 +119,6 @@ class OidcUserAuthenticationConverterTest {
         SecurityContextHolder.getContext().setAuthentication(converter.convert(jwt));
 
         mvc.perform(get("/devices/me")).andExpect(status().isOk());
-        verify(devices).getDevicesForCurrentUser("jane@example.com");
+        verify(devices).getDevicesForCurrentUser("u1");
     }
 }

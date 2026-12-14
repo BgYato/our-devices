@@ -65,14 +65,14 @@ public class AlertSettingsService {
     }
 
     @Transactional(readOnly = true)
-    public AlertSettingsResponseDTO get(String email) {
-        UserEntity user = findUser(email);
+    public AlertSettingsResponseDTO get(String userId) {
+        UserEntity user = findUser(userId);
         return toResponse(user, settingsOf(user));
     }
 
     @Transactional
-    public AlertSettingsResponseDTO update(String email, AlertSettingsRequestDTO request) {
-        UserEntity user = findUser(email);
+    public AlertSettingsResponseDTO update(String userId, AlertSettingsRequestDTO request) {
+        UserEntity user = findUser(userId);
         AlertSettingsEntity settings = settingsOf(user);
         settings.setOfflineEnabled(request.offlineEnabled());
         settings.setOfflineHours(request.offlineHours());
@@ -86,8 +86,8 @@ public class AlertSettingsService {
     }
 
     @Transactional
-    public void setDeviceMuted(String email, String deviceId, boolean muted) {
-        UserEntity user = findUser(email);
+    public void setDeviceMuted(String userId, String deviceId, boolean muted) {
+        UserEntity user = findUser(userId);
         DeviceEntity device = deviceRepository.findByIdAndIsDeletedFalse(deviceId)
                 .filter(candidate -> candidate.getUser().getId().equals(user.getId()))
                 .orElseThrow(() -> new EntityNotFoundException("El dispositivo no existe."));
@@ -99,8 +99,8 @@ public class AlertSettingsService {
      * Envía un mensaje de prueba por cada medio activo con la configuración guardada.
      * Resultado por medio: {@code sent}, {@code failed}, {@code disabled} o {@code unavailable}.
      */
-    public Map<String, String> sendTest(String email) {
-        UserEntity user = findUser(email);
+    public Map<String, String> sendTest(String userId) {
+        UserEntity user = findUser(userId);
         Instant now = clock.instant();
         Instant previous = lastTest.get(user.getId());
         if (previous != null && previous.plus(TEST_COOLDOWN).isAfter(now)) {
@@ -126,8 +126,8 @@ public class AlertSettingsService {
         return result;
     }
 
-    private UserEntity findUser(String email) {
-        return userRepository.findByEmailAndIsDeletedFalse(email)
+    private UserEntity findUser(String userId) {
+        return userRepository.findByIdAndIsDeletedFalse(userId)
                 .orElseThrow(() -> new EntityNotFoundException("No se encontró al usuario."));
     }
 

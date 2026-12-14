@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 /**
  * Convierte un access token de Cuenta bgyato (ya validado) en el usuario local de Our Devices.
  *
- * <p>Los controladores trabajan con el {@link UserDetails} local (principal = correo, roles
+ * <p>Los controladores trabajan con el {@link UserDetails} local (principal = id local, roles
  * USER/ADMIN), igual que con las credenciales de agente. El {@link Jwt} queda como credencial
  * para quien necesite el token, p. ej. {@code /users/me} para sincronizar el perfil.
  *
@@ -45,7 +45,7 @@ public class OidcUserAuthenticationConverter implements Converter<Jwt, AbstractA
             if (user.isDeleted()) {
                 throw new DisabledException("La cuenta está desactivada.");
             }
-            UserDetails details = userDetailsService.loadUserByUsername(user.getEmail());
+            UserDetails details = userDetailsService.loadUserByUsername(user.getId());
             return new OidcUserAuthentication(details, jwt);
         } catch (AccessDeniedException | UsernameNotFoundException exception) {
             // Dentro del filtro de bearer solo las AuthenticationException se traducen a 401.

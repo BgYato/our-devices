@@ -23,9 +23,9 @@ public class DeviceSpecsServiceImpl implements IDeviceSpecsService {
 
     @Override
     @Transactional
-    public DeviceSpecsResponseDTO save(DeviceSpecsSaveDTO specs, String email) {
+    public DeviceSpecsResponseDTO save(DeviceSpecsSaveDTO specs, String userId) {
         DeviceEntity device = deviceRepository.findByIdAndIsDeletedFalse(specs.getDeviceId())
-                .filter(item -> item.getUser().getEmail().equalsIgnoreCase(email))
+                .filter(item -> item.getUser().getId().equals(userId))
                 .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado."));
 
         if (deviceSpecsRepository.findByDevice_Id(specs.getDeviceId()).isPresent())
@@ -51,9 +51,9 @@ public class DeviceSpecsServiceImpl implements IDeviceSpecsService {
 
     @Override
     @Transactional
-    public DeviceSpecsResponseDTO findByDeviceId(String deviceId, String email) {
+    public DeviceSpecsResponseDTO findByDeviceId(String deviceId, String userId) {
         deviceRepository.findByIdAndIsDeletedFalse(deviceId)
-                .filter(device -> device.getUser().getEmail().equalsIgnoreCase(email))
+                .filter(device -> device.getUser().getId().equals(userId))
                 .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado."));
 
         DeviceSpecsEntity entity = deviceSpecsRepository.findByDevice_Id(deviceId)

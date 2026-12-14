@@ -11,7 +11,6 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -25,28 +24,25 @@ public class ApplicationConfig {
     @Value("${app.admin-emails:}")
     private String adminEmails;
 
+    /**
+     * El principal es el id local del usuario, no su correo: una Cuenta bgyato puede no tener
+     * correo, y el id no cambia aunque el correo se edite en auth.
+     */
     @Bean
     public UserDetailsService userDetailsService() {
-        return identifier -> {
-            String normalizedIdentifier = identifier.trim().toLowerCase(Locale.ROOT);
-            Optional<UserEntity> userOpt;
-            if (normalizedIdentifier.contains("@")) {
-                userOpt = userRepository.findByEmailAndIsDeletedFalse(normalizedIdentifier);
-            } else {
-                userOpt = userRepository.findByUsernameAndIsDeletedFalse(normalizedIdentifier);
-            }
-
-            UserEntity user = userOpt.orElseThrow(
+        return userId -> {
+            UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId).orElseThrow(
                     () -> new UsernameNotFoundException("El usuario no existe o está desactivado.")
             );
 
-            String[] roles = adminEmailSet().contains(user.getEmail())
+            String email = user.getEmail() == null ? null : user.getEmail().toLowerCase(Locale.ROOT);
+            String[] roles = email != null && adminEmailSet().contains(email)
                     ? new String[]{"USER", "ADMIN"}
                     : new String[]{"USER"};
 
             return org.springframework.security.core.userdetails.User.builder()
-                    .username(user.getEmail())
-                    .password(user.getPassword())
+                    .username(user.getId())
+                    .password(user.getPassword() == null ? "" : user.getPassword())
                     .roles(roles)
                     .build();
         };

@@ -69,7 +69,7 @@ public class DeviceTokenAuthenticationFilter extends OncePerRequestFilter {
 
         UserDetails owner;
         try {
-            owner = userDetailsService.loadUserByUsername(identity.get().ownerEmail());
+            owner = userDetailsService.loadUserByUsername(identity.get().ownerId());
         } catch (UsernameNotFoundException e) {
             reject(response, HttpStatus.UNAUTHORIZED, SecurityErrorResponder.CODE_UNAUTHORIZED, INVALID_TOKEN_MESSAGE);
             return;

@@ -41,8 +41,8 @@ public class DeviceServiceImpl implements IDeviceService {
 
     @Override
     @Transactional
-    public DevicesResponseDTO saveDevice(DevicesCreateDTO dto, String email) {
-        UserEntity user = userRepository.findByEmailAndIsDeletedFalse(email)
+    public DevicesResponseDTO saveDevice(DevicesCreateDTO dto, String userId) {
+        UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
                 .orElseThrow(() -> new EntityNotFoundException("Usuario autenticado no encontrado."));
 
         deviceRepository.findByUser_IdAndNameIgnoreCaseAndIsDeletedFalse(user.getId(), dto.getName())
@@ -72,8 +72,8 @@ public class DeviceServiceImpl implements IDeviceService {
 
     @Override
     @Transactional
-    public DevicesResponseDTO updateDevice(DevicesUpdateDTO dto, String id, String email) {
-        DeviceEntity device = findOwnedDevice(id, email);
+    public DevicesResponseDTO updateDevice(DevicesUpdateDTO dto, String id, String userId) {
+        DeviceEntity device = findOwnedDevice(id, userId);
 
         if (dto.getName() != null && !dto.getName().equalsIgnoreCase(device.getName())) {
             deviceRepository.findByUser_IdAndNameIgnoreCaseAndIsDeletedFalse(device.getUser().getId(), dto.getName())
@@ -96,8 +96,8 @@ public class DeviceServiceImpl implements IDeviceService {
 
     @Override
     @Transactional
-    public DevicesResponseDTO heartbeat(DeviceHeartbeatDTO heartbeat, String id, String email) {
-        DeviceEntity device = findOwnedDevice(id, email);
+    public DevicesResponseDTO heartbeat(DeviceHeartbeatDTO heartbeat, String id, String userId) {
+        DeviceEntity device = findOwnedDevice(id, userId);
         Instant now = Instant.now();
 
         boolean background = Boolean.TRUE.equals(heartbeat.getBackground());
@@ -136,8 +136,8 @@ public class DeviceServiceImpl implements IDeviceService {
 
     @Override
     @Transactional
-    public void disconnect(String id, String email) {
-        DeviceEntity device = findOwnedDevice(id, email);
+    public void disconnect(String id, String userId) {
+        DeviceEntity device = findOwnedDevice(id, userId);
         device.setOnline(false);
         device.setBackground(false);
         historyService.recordDisconnect(device, Instant.now());
@@ -146,14 +146,14 @@ public class DeviceServiceImpl implements IDeviceService {
 
     @Override
     @Transactional
-    public DevicesResponseDTO getDeviceById(String id, String email) {
-        return mapToResponse(findOwnedDevice(id, email));
+    public DevicesResponseDTO getDeviceById(String id, String userId) {
+        return mapToResponse(findOwnedDevice(id, userId));
     }
 
     @Override
     @Transactional
-    public List<DevicesResponseDTO> getDevicesByUserId(String userId, String email) {
-        UserEntity user = userRepository.findByEmailAndIsDeletedFalse(email)
+    public List<DevicesResponseDTO> getDevicesByUserId(String userId, String currentUserId) {
+        UserEntity user = userRepository.findByIdAndIsDeletedFalse(currentUserId)
                 .filter(account -> account.getId().equals(userId))
                 .orElseThrow(() -> new EntityNotFoundException("No se encontró el recurso solicitado."));
         return mapDevices(deviceRepository.findByUserIdAndIsDeletedFalse(user.getId()));
@@ -161,16 +161,16 @@ public class DeviceServiceImpl implements IDeviceService {
 
     @Override
     @Transactional
-    public List<DevicesResponseDTO> getDevicesForCurrentUser(String email) {
-        UserEntity user = userRepository.findByEmailAndIsDeletedFalse(email)
+    public List<DevicesResponseDTO> getDevicesForCurrentUser(String userId) {
+        UserEntity user = userRepository.findByIdAndIsDeletedFalse(userId)
                 .orElseThrow(() -> new EntityNotFoundException("Usuario autenticado no encontrado."));
         return mapDevices(deviceRepository.findByUserIdAndIsDeletedFalse(user.getId()));
     }
 
     @Override
     @Transactional
-    public void deleteDevice(String id, String email) {
-        DeviceEntity device = findOwnedDevice(id, email);
+    public void deleteDevice(String id, String userId) {
+        DeviceEntity device = findOwnedDevice(id, userId);
         device.setDeleted(true);
         device.setOnline(false);
         deviceRepository.save(device);
@@ -244,9 +244,9 @@ public class DeviceServiceImpl implements IDeviceService {
         return background ? STATUS_BACKGROUND : STATUS_ONLINE;
     }
 
-    private DeviceEntity findOwnedDevice(String id, String email) {
+    private DeviceEntity findOwnedDevice(String id, String userId) {
         return deviceRepository.findByIdAndIsDeletedFalse(id)
-                .filter(device -> device.getUser().getEmail().equalsIgnoreCase(email))
+                .filter(device -> device.getUser().getId().equals(userId))
                 .orElseThrow(() -> new EntityNotFoundException("Dispositivo no encontrado."));
     }
 

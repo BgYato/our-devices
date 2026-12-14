@@ -41,6 +41,7 @@ class DeviceHistoryServiceTest {
 
     private static DeviceEntity device() {
         UserEntity owner = new UserEntity();
+        owner.setId("owner-1");
         owner.setEmail("owner@example.com");
         DeviceEntity device = new DeviceEntity();
         device.setId("device-1");
@@ -140,7 +141,7 @@ class DeviceHistoryServiceTest {
         when(sessionRepository.findOverlapping(eq("device-1"), any()))
                 .thenReturn(List.of(openSession(device, lastSeen.minusSeconds(3600))));
 
-        DeviceHistoryResponseDTO history = service.getHistory("device-1", "owner@example.com", 24);
+        DeviceHistoryResponseDTO history = service.getHistory("device-1", "owner-1", 24);
 
         assertEquals(1, history.sessions().size());
         assertEquals(lastSeen, history.sessions().get(0).end());
@@ -152,7 +153,7 @@ class DeviceHistoryServiceTest {
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device()));
 
         assertThrows(RuntimeException.class,
-                () -> service.getHistory("device-1", "intruder@example.com", 24));
+                () -> service.getHistory("device-1", "intruder-1", 24));
         verifyNoInteractions(sampleRepository);
     }
 }

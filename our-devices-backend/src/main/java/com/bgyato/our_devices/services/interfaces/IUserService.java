@@ -9,8 +9,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
  */
 public interface IUserService {
 
-    /** Usuario autenticado identificado por su correo (el principal de Spring Security). */
-    UsersResponseDTO getCurrentUser(String email);
+    /** Usuario autenticado identificado por su id local (el principal de Spring Security). */
+    UsersResponseDTO getCurrentUser(String userId);
 
     /** Crea o vincula la cuenta local del {@code sub} OIDC y sincroniza su perfil con userinfo. */
     UsersResponseDTO getCurrentUser(Jwt jwt);

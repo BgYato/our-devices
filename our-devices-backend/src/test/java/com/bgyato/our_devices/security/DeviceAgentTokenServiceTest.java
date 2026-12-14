@@ -17,18 +17,18 @@ class DeviceAgentTokenServiceTest {
     private final IDeviceRepository deviceRepository = mock(IDeviceRepository.class);
     private final DeviceAgentTokenService service = new DeviceAgentTokenService(deviceRepository);
 
-    private DeviceEntity device(String ownerEmail) {
-        UserEntity owner = UserEntity.builder().id("owner-1").email(ownerEmail).build();
+    private DeviceEntity device(String ownerId) {
+        UserEntity owner = UserEntity.builder().id(ownerId).email("owner@example.com").build();
         return DeviceEntity.builder().id("device-1").name("PC").user(owner).build();
     }
 
     @Test
     void issueStoresOnlyTheHash() {
-        DeviceEntity device = device("owner@example.com");
+        DeviceEntity device = device("owner-1");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
         when(deviceRepository.save(any(DeviceEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        String token = service.issue("device-1", "owner@example.com");
+        String token = service.issue("device-1", "owner-1");
 
         assertTrue(token.startsWith(DeviceAgentTokenService.TOKEN_PREFIX));
         assertNotEquals(token, device.getAgentTokenHash());
@@ -37,11 +37,11 @@ class DeviceAgentTokenServiceTest {
 
     @Test
     void issuingAgainRotatesTheToken() {
-        DeviceEntity device = device("owner@example.com");
+        DeviceEntity device = device("owner-1");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
 
-        String first = service.issue("device-1", "owner@example.com");
-        String second = service.issue("device-1", "owner@example.com");
+        String first = service.issue("device-1", "owner-1");
+        String second = service.issue("device-1", "owner-1");
 
         assertNotEquals(first, second);
         assertEquals(DeviceAgentTokenService.hash(second), device.getAgentTokenHash());
@@ -49,19 +49,19 @@ class DeviceAgentTokenServiceTest {
 
     @Test
     void cannotIssueForSomeoneElsesDevice() {
-        when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device("owner@example.com")));
+        when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device("owner-1")));
 
-        assertThrows(EntityNotFoundException.class, () -> service.issue("device-1", "intruder@example.com"));
+        assertThrows(EntityNotFoundException.class, () -> service.issue("device-1", "intruder-1"));
         verify(deviceRepository, never()).save(any());
     }
 
     @Test
     void revokeClearsTheHash() {
-        DeviceEntity device = device("owner@example.com");
+        DeviceEntity device = device("owner-1");
         device.setAgentTokenHash("abc");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
 
-        service.revoke("device-1", "owner@example.com");
+        service.revoke("device-1", "owner-1");
 
         assertNull(device.getAgentTokenHash());
     }
@@ -70,12 +70,12 @@ class DeviceAgentTokenServiceTest {
     void authenticateResolvesDeviceAndOwner() {
         String token = DeviceAgentTokenService.TOKEN_PREFIX + "secret";
         when(deviceRepository.findActiveByAgentTokenHash(DeviceAgentTokenService.hash(token)))
-                .thenReturn(Optional.of(device("owner@example.com")));
+                .thenReturn(Optional.of(device("owner-1")));
 
         var identity = service.authenticate(token).orElseThrow();
 
         assertEquals("device-1", identity.deviceId());
-        assertEquals("owner@example.com", identity.ownerEmail());
+        assertEquals("owner-1", identity.ownerId());
     }
 
     @Test

@@ -178,6 +178,9 @@ public class OPSecurityConfig {
                     }
                 }))
                 .authorizeHttpRequests(request -> request
+                        // Sin esto, una excepción en una ruta protegida llega a /error sin autenticación
+                        // y se responde 401: la web lo toma como sesión vencida y vuelve al login.
+                        .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/backchannel-logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/stats", "/internal/reports-health").permitAll()
