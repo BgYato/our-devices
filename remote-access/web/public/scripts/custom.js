@@ -6,7 +6,13 @@
   'use strict';
   var params;
   try { params = new URLSearchParams(window.location.search); } catch (e) { return; }
-  if (params.get('odconnect') !== '1') return;
+  var framed = false;
+  try { framed = window.top !== window.self; } catch (e) { framed = true; }
+  if (params.get('odconnect') !== '1') {
+    // Dentro de Our Devices siempre debería venir: si falta, se dice (warn: la consola suele ocultar info).
+    if (framed) { try { console.warn('[Our Devices] Conexión automática: la URL no trae odconnect=1'); } catch (e) { } }
+    return;
+  }
 
   var TICK_MS = 500;
   var MAX_TICKS = 120;   // 60 s esperando a que el equipo y su agente estén listos
@@ -14,9 +20,10 @@
   var ticks = 0, calls = 0, lastReason = '';
 
   function log(reason) {
-    if (reason !== lastReason) { lastReason = reason; try { console.info('[Our Devices] Conexión automática: ' + reason); } catch (e) { } }
+    if (reason !== lastReason) { lastReason = reason; try { console.warn('[Our Devices] Conexión automática: ' + reason); } catch (e) { } }
   }
 
+  log('activa');
   var timer = setInterval(function () {
     ticks += 1;
     if (ticks > MAX_TICKS) { clearInterval(timer); log('se agotó la espera (' + lastReason + ')'); return; }
