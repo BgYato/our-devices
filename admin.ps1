@@ -51,6 +51,20 @@ function Update-DockerServices {
     }
 }
 
+function Invoke-InConsole {
+    # Ejecuta un comando conectado directamente a esta consola, sin tuberias: las preguntas que no
+    # terminan en salto de linea (como "(s/N) ") se ven al momento y el programa sabe que es interactivo.
+    # Con "| Out-Host" PowerShell solo muestra lineas completas y la pregunta quedaba oculta.
+    # Devuelve el codigo de salida; no escribe nada en la salida de la funcion que lo llama.
+    param([string]$CommandLine, [string]$WorkingDirectory = $root)
+
+    $process = Start-Process -FilePath "cmd.exe" -ArgumentList @("/d", "/c", $CommandLine) `
+        -WorkingDirectory $WorkingDirectory -NoNewWindow -PassThru
+    $null = $process.Handle  # sin esto, ExitCode puede quedar vacio al terminar
+    $process.WaitForExit()
+    return $process.ExitCode
+}
+
 function Test-PortInUse {
     param([int]$Port)
 
@@ -194,9 +208,10 @@ function Build-MobileApp {
             & npm.cmd ci | Out-Host
             if ($LASTEXITCODE -ne 0) { Write-Warning "npm ci fallo."; return $false }
         }
-        & npm.cmd @buildArgs | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "El build movil termino con codigo $LASTEXITCODE."
+        # Directo en la consola: build.mjs y EAS hacen preguntas (s/N, inicio de sesion, keystore...).
+        $exitCode = Invoke-InConsole -CommandLine ("npm.cmd " + ($buildArgs -join " ")) -WorkingDirectory $mobilePath
+        if ($exitCode -ne 0) {
+            Write-Warning "El build movil termino con codigo $exitCode."
             return $false
         }
         return $true
