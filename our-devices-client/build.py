@@ -4,11 +4,12 @@ en Windows) en dist/OurDevices/ y un .zip listo para distribuir.
 
 Uso, con el entorno virtual del cliente activo:
     pip install -r requirements-build.txt
-    python build.py [--notes "Qué cambió en esta versión"]
+    python build.py [--notes "Qué cambió en esta versión"] [--publish]
 
-Para publicar la versión (actualización automática de los clientes instalados), copia el contenido de
-dist/releases/ (el .zip y latest.json) a la carpeta client-releases/ del servidor, junto a compose.yaml:
-el nginx de la web los sirve en /downloads/client/. Si compilas la misma versión en Windows y en Linux,
+Para publicar la versión (actualización automática de los clientes instalados), el .zip y latest.json de
+dist/releases/ van a la carpeta client-releases/ junto a compose.yaml, que el nginx de la web sirve en
+/downloads/client/. Si el servidor Docker corre en este mismo equipo, --publish los copia allí. Si no,
+cópialos a mano a esa carpeta del servidor. Si compilas la misma versión en Windows y en Linux,
 latest.json reúne los dos .zip.
 
 PyInstaller no compila para otro sistema: el .exe de Windows se genera en Windows y el binario
@@ -32,6 +33,8 @@ from pathlib import Path
 
 CLIENT_DIR = Path(__file__).resolve().parent
 REPO_DIR = CLIENT_DIR.parent
+#: Carpeta que sirve el nginx de la web (compose.yaml). --publish copia allí la versión.
+PUBLISH_DIR = REPO_DIR / "client-releases"
 BUILD_DIR = CLIENT_DIR / "build"
 DIST_DIR = CLIENT_DIR / "dist"
 APP_NAME = "OurDevices"
@@ -186,9 +189,25 @@ def publish(archive: Path, version: str, notes: str) -> Path:
     return releases
 
 
+def publish_locally(releases: Path, version: str) -> Path:
+    """Copia la versión a client-releases/ (servidor Docker en este equipo): los clientes la ven al momento."""
+    PUBLISH_DIR.mkdir(exist_ok=True)
+    for stale in PUBLISH_DIR.glob(f"{APP_NAME}-*.zip"):
+        if not stale.name.startswith(f"{APP_NAME}-{version}-"):
+            stale.unlink()
+    for item in releases.iterdir():
+        if item.suffix == ".zip":
+            shutil.copy2(item, PUBLISH_DIR / item.name)
+    # latest.json al final: así ningún cliente lo lee antes de que el .zip esté completo.
+    shutil.copy2(releases / "latest.json", PUBLISH_DIR / "latest.json")
+    return PUBLISH_DIR
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Empaqueta y prepara la publicación del cliente.")
     parser.add_argument("--notes", default="", help="Qué cambió en esta versión (se muestra a los usuarios).")
+    parser.add_argument("--publish", action="store_true",
+                        help="Copia la versión a client-releases/ (si el servidor Docker corre en este equipo).")
     options = parser.parse_args()
     check_requirements()
     version = app_version()
@@ -198,10 +217,12 @@ def main() -> None:
     self_test(app_dir)
     archive = make_zip(app_dir, version)
     releases = publish(archive, version, options.notes)
-    print(
-        f"\n✓ Listo.\n  Carpeta: {app_dir}\n  Zip:     {archive}\n"
-        f"  Para publicar: copia el contenido de {releases} a client-releases/ en el servidor."
-    )
+    print(f"\n✓ Listo.\n  Carpeta: {app_dir}\n  Zip:     {archive}")
+    if options.publish:
+        target = publish_locally(releases, version)
+        print(f"  Publicada en {target}: los equipos con OurDevices 1.3.0 o posterior se actualizarán solos.")
+    else:
+        print(f"  Para publicarla: python build.py --publish, o copia el contenido de {releases} a client-releases/.")
 
 
 if __name__ == "__main__":

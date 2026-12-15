@@ -155,9 +155,11 @@ con la ventana abierta avisa y espera a **Reiniciar y actualizar**. Si la carpet
 escritura (por ejemplo, `C:\Program Files`), avisa para descargarla desde la web.
 
 1. Sube `APP_VERSION` en `our-devices-client/version.py`.
-2. `python build.py --notes "Qué cambió"`: además del `.zip`, deja en `dist/releases/` el `.zip` y `latest.json`.
-3. Copia el contenido de `dist/releases/` a `client-releases/` en el servidor, junto a `compose.yaml`
-   (el contenedor de la web la monta y la sirve en `/downloads/client/`; no hace falta reiniciar).
+2. Si el servidor Docker corre en el mismo equipo donde compilas: opción **8** de `admin.ps1` y responde «s»
+   a publicar (o `python build.py --publish --notes "Qué cambió"`). Deja la versión en `client-releases/`,
+   junto a `compose.yaml`, que el contenedor de la web sirve en `/downloads/client/`: no hace falta reiniciar.
+3. Si el servidor es otro equipo: `python build.py` y copia el contenido de `dist/releases/` (el `.zip` y
+   `latest.json`) a `client-releases/` en el servidor.
 
 El panel web muestra el enlace **Descargar app de escritorio (Windows)** con la última versión publicada.
 Los equipos con la 1.2.0 o anterior se actualizan a mano una vez (no traen el actualizador).

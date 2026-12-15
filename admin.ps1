@@ -90,7 +90,16 @@ function Build-DesktopClient {
         Write-Host "Instalando dependencias de empaquetado..."
         & $venvPython -m pip install --quiet -r requirements-build.txt
         if ($LASTEXITCODE -ne 0) { Write-Warning "No se pudieron instalar las dependencias."; return }
-        & $venvPython build.py
+        # Publicar = copiar la version a client-releases\ (la sirve el contenedor de la web en
+        # /downloads/client/): los equipos con OurDevices 1.3.0 o posterior se actualizan solos.
+        $buildArgs = @("build.py")
+        $answer = Read-Host "Publicar esta version para que los equipos se actualicen solos? (s/N)"
+        if ($answer -match '^[sSyY]') {
+            $notes = Read-Host "Que cambio en esta version? (opcional, Enter para omitir)"
+            $buildArgs += "--publish"
+            if ($notes) { $buildArgs += @("--notes", $notes) }
+        }
+        & $venvPython @buildArgs
         if ($LASTEXITCODE -eq 0) {
             Start-Process explorer.exe (Join-Path $clientPath "dist")
         }
@@ -150,7 +159,7 @@ function Show-Menu {
     Write-Host " 5. Ver estado de Docker"
     Write-Host " 6. Ver logs de un servicio Docker"
     Write-Host " 7. Detener contenedores OurDevices (conserva los datos)"
-    Write-Host " 8. Empaquetar el cliente de escritorio (OurDevices.exe)"
+    Write-Host " 8. Empaquetar (y publicar) el cliente de escritorio (OurDevices.exe)"
     Write-Host " 9. Compilar la app movil con EAS (APK / AAB)"
     Write-Host " 0. Salir"
     Write-Host ""
