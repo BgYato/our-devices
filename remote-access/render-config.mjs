@@ -1,5 +1,6 @@
 // Genera meshcentral-data/config.json desde config.template.json y las variables de entorno.
 // Corre en cada arranque del contenedor, antes del entrypoint oficial de MeshCentral.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -49,6 +50,13 @@ for (const origin of frameOrigins) {
 }
 if (frameOrigins.length) config.domains[''].allowedFramingOrigins = frameOrigins;
 else delete config.domains[''].allowedFramingOrigins;
+// Script propio de Our Devices (conecta el escritorio al abrirlo en el iframe), con su huella en la URL para
+// que el navegador no use una versión en caché. El archivo lo copia el ENTRYPOINT a meshcentral-web.
+const CONNECT_SCRIPT = '/opt/meshcentral/ourdevices-web/public/scripts/ourdevices-connect.js';
+if (fs.existsSync(CONNECT_SCRIPT)) {
+  const version = crypto.createHash('sha256').update(fs.readFileSync(CONNECT_SCRIPT)).digest('hex').slice(0, 12);
+  config.domains[''].customFiles = { ourdevices: { scope: ['all'], js: [`ourdevices-connect.js?v=${version}`] } };
+}
 // Login con usuario y contraseña de MeshCentral: oculto salvo MESHCENTRAL_PASSWORD_LOGIN=true (emergencias).
 config.domains[''].showPasswordLogin = values.MESHCENTRAL_PASSWORD_LOGIN === 'true';
 
