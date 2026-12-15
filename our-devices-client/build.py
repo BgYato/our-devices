@@ -39,6 +39,12 @@ BUILD_DIR = CLIENT_DIR / "build"
 DIST_DIR = CLIENT_DIR / "dist"
 APP_NAME = "OurDevices"
 _qt_app = None
+
+# En Windows, con la salida redirigida (admin.ps1, una tubería), Python escribe en cp1252 y caracteres
+# como «→» o «✓» la hacen fallar. Se fuerza UTF-8 y, si algo no cabe, se reemplaza en vez de romper.
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 IS_WINDOWS = platform.system() == "Windows"
 
 
@@ -136,7 +142,8 @@ def self_test(app_dir: Path) -> None:
     env.pop("OURDEVICES_ADVANCED", None)
     env.pop("OURDEVICES_API_URL", None)
     env.pop("OURDEVICES_ENV", None)
-    result = subprocess.run([str(executable), "--self-test"], env=env, capture_output=True, text=True, timeout=60)
+    result = subprocess.run([str(executable), "--self-test"], env=env, capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", timeout=60)
     if result.returncode != 0:
         fail(f"El ejecutable no pasó la prueba (código {result.returncode}).\n{result.stdout}\n{result.stderr}")
     print(f"  {result.stdout.strip() or 'OK'}")

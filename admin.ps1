@@ -1,6 +1,13 @@
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 
+# La salida de las herramientas pasa por tuberias (| Out-Host): todo en UTF-8, para que Python no falle
+# con caracteres como "->" en flecha y los acentos se vean bien en esta consola.
+$env:PYTHONIOENCODING = "utf-8"
+$env:PYTHONUTF8 = "1"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
 function Invoke-Compose {
     param([string[]]$ComposeArguments)
 
