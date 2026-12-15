@@ -11,13 +11,14 @@
     "tlsOffload": true,
     "trustedProxy": "loopback,linklocal,uniquelocal",
     "sessionSecure": true,
+    "sessionSameSite": "none",
     "sessionKey": "${MESHCENTRAL_SESSION_KEY}",
     "_comment_keepalive": "Cloudflare corta websockets sin tráfico a los ~100 s.",
     "agentPong": 60,
     "browserPong": 60,
     "WebRTC": false,
     "selfUpdate": false,
-    "allowFraming": false,
+    "allowFraming": true,
     "allowLoginToken": false
   },
   "domains": {

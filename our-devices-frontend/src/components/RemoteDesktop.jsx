@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getRemoteSession } from "../service/deviceService";
 import { getDeviceName } from "../utils/device";
 
@@ -13,12 +14,37 @@ const REMOTE_ORIGIN = (() => {
 
 /** Si el inicio de sesión no termina en este tiempo, se muestra lo que haya (p. ej. el aviso de Cuenta bgyato). */
 const SIGN_IN_TIMEOUT_MS = 12000;
+const REMOTE_AUTHED_KEY = "od:remote-authed";
 
 const errorMessage = (error) =>
   error?.response?.data?.description ||
   (error?.response?.status === 503
     ? "El acceso remoto no está configurado en el servidor."
     : "No se pudo abrir el acceso remoto. Intenta de nuevo.");
+
+function isRemoteAuthed(origin) {
+  try {
+    return sessionStorage.getItem(REMOTE_AUTHED_KEY) === origin;
+  } catch {
+    return false;
+  }
+}
+
+function markRemoteAuthed(origin) {
+  try {
+    sessionStorage.setItem(REMOTE_AUTHED_KEY, origin);
+  } catch {
+    // sessionStorage puede estar deshabilitado en contextos restringidos.
+  }
+}
+
+function clearRemoteAuthed() {
+  try {
+    sessionStorage.removeItem(REMOTE_AUTHED_KEY);
+  } catch {
+    // noop
+  }
+}
 
 /** Solo se enmarca MeshCentral: nunca una URL de otro origen, aunque venga del servidor. */
 function safeRemoteUrl(url) {
@@ -32,33 +58,52 @@ function safeRemoteUrl(url) {
   }
 }
 
+/** Parámetros de MeshCentral para ocultar barra superior, pestañas, pie, título, barra lateral y botón atrás (1+2+4+8+16+32). */
+const EMBED_HIDE_FLAGS = "63";
+
+function toEmbedUrl(url) {
+  const embedded = new URL(url.toString());
+  embedded.searchParams.set("hide", EMBED_HIDE_FLAGS);
+  return embedded.toString();
+}
+
 /**
  * Escritorio remoto del equipo dentro de Our Devices (MeshCentral en un iframe).
  *
- * MeshCentral pierde el equipo pedido al iniciar sesión, así que primero se carga /auth-oidc (con la
- * sesión de Cuenta bgyato pasa de largo) y, cuando vuelve a MeshCentral, se abre el equipo. Son dos
- * cargas del iframe: la página de retorno del login y la portada de MeshCentral.
+ * Se renderiza en un portal sobre document.body para que los transform/overflow de las tarjetas no
+ * atrapen el `position: fixed`. MeshCentral pierde `?gotonode=...` al pasar por `/auth-oidc`, así que
+ * la primera vez en la pestaña inicia sesión vía `/auth-oidc` (302 -> Cuenta bgyato -> callback -> `/`,
+ * una sola carga del iframe cuando ya hay sesión) y al terminar navega directo al equipo.
  */
 export default function RemoteDesktop({ device, onClose }) {
-  const [phase, setPhase] = useState("loading"); // loading | signin | ready | error
+  const [phase, setPhase] = useState("loading"); // loading | signin | opening | ready | error
   const [message, setMessage] = useState("");
   const [src, setSrc] = useState(null);
   const [deviceUrl, setDeviceUrl] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const loads = useRef(0);
   const session = useRef(null);
+  const pendingDeviceRedirect = useRef(false);
+  const requestToken = useRef(0);
   const closeRef = useRef(null);
 
-  // 1) Pide el enlace al backend y arranca el inicio de sesión en el iframe.
+  const openDeviceUrl = useCallback((url) => {
+    markRemoteAuthed(url.origin);
+    setMessage("");
+    setDeviceUrl(url.toString());
+    setSrc(toEmbedUrl(url));
+    setPhase("opening");
+  }, []);
+
+  // 1) Pide el enlace al backend y arranca el acceso (o pasa por /auth-oidc si aún no autenticó MeshCentral).
   useEffect(() => {
-    let cancelled = false;
-    loads.current = 0;
+    const token = ++requestToken.current;
+    pendingDeviceRedirect.current = false;
     setPhase("loading");
     setMessage("");
     setSrc(null);
     getRemoteSession(device.id)
       .then((data) => {
-        if (cancelled) return;
+        if (requestToken.current !== token) return;
         const url = safeRemoteUrl(data?.url);
         if (!url) {
           setPhase("error");
@@ -66,52 +111,74 @@ export default function RemoteDesktop({ device, onClose }) {
           return;
         }
         session.current = data;
-        setDeviceUrl(data.needsLogin ? null : url.toString());
+        const target = data.needsLogin ? null : url.toString();
+        setDeviceUrl(target);
+        if (target && isRemoteAuthed(url.origin)) {
+          setSrc(toEmbedUrl(url));
+          setPhase("opening");
+          return;
+        }
         setSrc(`${url.origin}/auth-oidc`);
         setPhase("signin");
       })
       .catch((error) => {
-        if (cancelled) return;
+        if (requestToken.current !== token) return;
         setPhase("error");
         setMessage(errorMessage(error));
       });
     return () => {
-      cancelled = true;
+      requestToken.current += 1;
     };
   }, [device.id, attempt]);
 
-  // 2) Si el inicio de sesión no avanza (sin sesión en Cuenta bgyato, acceso denegado...), muestra el iframe.
+  // 2) Si el inicio de sesión o la carga tardan (sin sesión en Cuenta bgyato, acceso denegado...), muestra el iframe.
   useEffect(() => {
-    if (phase !== "signin") return undefined;
+    if (phase !== "signin" && phase !== "opening") return undefined;
     const timer = setTimeout(() => setPhase("ready"), SIGN_IN_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [phase, attempt]);
 
-  // 3) De vuelta en MeshCentral: abre el equipo (antes, si su cuenta acaba de crearse, se pide el enlace otra vez).
+  // 3) Al terminar la carga del iframe: tras /auth-oidc abre el equipo; si aún pide cuenta, deja iniciar sesión y redirige al volver.
   const handleLoad = useCallback(async () => {
-    loads.current += 1;
-    if (loads.current !== 2 || phase !== "signin") return;
-    if (session.current?.needsLogin) {
+    if (phase === "opening") {
+      setPhase("ready");
+      return;
+    }
+
+    const shouldResolveDevice = phase === "signin" || (phase === "ready" && pendingDeviceRedirect.current);
+    if (!shouldResolveDevice) return;
+
+    if (session.current?.needsLogin || pendingDeviceRedirect.current) {
+      const token = requestToken.current;
       try {
         const data = await getRemoteSession(device.id);
+        if (requestToken.current !== token) return;
         const url = safeRemoteUrl(data?.url);
         if (data?.needsLogin || !url) {
+          pendingDeviceRedirect.current = true;
           setMessage(data?.description || "");
           setPhase("ready");
           return;
         }
-        setSrc(url.toString());
-        setDeviceUrl(url.toString());
+        pendingDeviceRedirect.current = false;
+        session.current = data;
+        openDeviceUrl(url);
       } catch (error) {
+        if (requestToken.current !== token) return;
+        pendingDeviceRedirect.current = false;
         setPhase("error");
         setMessage(errorMessage(error));
-        return;
       }
-    } else if (deviceUrl) {
-      setSrc(deviceUrl);
+      return;
+    }
+
+    const parsed = safeRemoteUrl(deviceUrl);
+    if (parsed) {
+      openDeviceUrl(parsed);
+      return;
     }
     setPhase("ready");
-  }, [device.id, deviceUrl, phase]);
+  }, [device.id, deviceUrl, openDeviceUrl, phase]);
 
   // Bloquea el scroll de la página y enfoca "Cerrar". Escape no cierra: el escritorio remoto lo necesita.
   useEffect(() => {
@@ -126,8 +193,9 @@ export default function RemoteDesktop({ device, onClose }) {
   }, []);
 
   const name = getDeviceName(device);
+  const iframeKey = `${attempt}-${src?.endsWith("/auth-oidc") ? "auth" : "device"}`;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -141,7 +209,10 @@ export default function RemoteDesktop({ device, onClose }) {
         </div>
         <button
           type="button"
-          onClick={() => setAttempt((value) => value + 1)}
+          onClick={() => {
+            clearRemoteAuthed();
+            setAttempt((value) => value + 1);
+          }}
           className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:bg-slate-800"
         >
           Reintentar
@@ -173,20 +244,25 @@ export default function RemoteDesktop({ device, onClose }) {
       <div className="relative flex-1">
         {src ? (
           <iframe
-            key={attempt}
+            key={iframeKey}
             title={`Escritorio remoto de ${name}`}
             src={src}
             onLoad={handleLoad}
             allow="clipboard-read; clipboard-write; fullscreen"
-            referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full border-0 bg-white"
           />
         ) : null}
 
-        {phase === "loading" || phase === "signin" ? (
+        {phase === "loading" || phase === "signin" || phase === "opening" ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950 text-slate-300">
             <span className="h-8 w-8 animate-spin rounded-full border-2 border-slate-600 border-t-blue-400" aria-hidden="true" />
-            <p className="text-sm">{phase === "loading" ? "Preparando el acceso remoto…" : "Iniciando sesión en el acceso remoto…"}</p>
+            <p className="text-sm">
+              {phase === "loading"
+                ? "Preparando el acceso remoto…"
+                : phase === "signin"
+                  ? "Iniciando sesión en el acceso remoto…"
+                  : "Abriendo el escritorio del equipo…"}
+            </p>
           </div>
         ) : null}
 
@@ -199,6 +275,7 @@ export default function RemoteDesktop({ device, onClose }) {
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

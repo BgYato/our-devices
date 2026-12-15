@@ -7,6 +7,7 @@ FROM ghcr.io/ylianst/meshcentral:1.3.2
 COPY config.template.json /opt/meshcentral/config.template.json
 COPY render-config.mjs /opt/meshcentral/render-config.mjs
 COPY service-account.sh /opt/meshcentral/service-account.sh
+RUN sed -i 's/\r$//' /opt/meshcentral/service-account.sh
 
 # Módulos del login OIDC: MeshCentral los instala al arrancar si faltan; aquí quedan en la imagen
 # para no depender de npm en cada arranque (versiones que pide MeshCentral 1.3.2).

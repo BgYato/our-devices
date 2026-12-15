@@ -34,8 +34,8 @@ export default function RemoteAccess({ device }) {
       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-blue-300">Acceso remoto</h3>
       <ConnectButton device={device} className="mt-2 w-full" />
       <p className="mt-2 text-xs text-slate-400">
-        El escritorio se abre aquí mismo, sin instalar nada en este equipo. También tienes terminal y archivos en el
-        menú del acceso remoto.
+        El escritorio se abre aquí mismo, sin instalar nada en este equipo. Si necesitas terminal o archivos, usa
+        «Abrir en pestaña nueva».
       </p>
     </section>
   );
