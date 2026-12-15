@@ -7,6 +7,7 @@ _WIFI_SSID = "privacy/wifiSsidSharing"
 _REMOTE_ACCESS = "privacy/remoteAccess"
 _RUN_IN_BACKGROUND = "behavior/runInBackgroundOnClose"
 _SYNC_PAUSED = "behavior/syncPaused"
+_AUTO_UPDATE = "updates/autoInstall"
 
 
 class Preferences:
@@ -78,3 +79,12 @@ class Preferences:
     @sync_paused.setter
     def sync_paused(self, value: bool) -> None:
         self._settings.setValue(_SYNC_PAUSED, bool(value))
+
+    @property
+    def auto_update(self) -> bool:
+        """Instalar las actualizaciones solo, con la ventana cerrada. Activado por defecto."""
+        return self._get(_AUTO_UPDATE, True)
+
+    @auto_update.setter
+    def auto_update(self, value: bool) -> None:
+        self._settings.setValue(_AUTO_UPDATE, bool(value))

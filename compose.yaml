@@ -76,6 +76,9 @@ services:
     ports:
       # Cambia WEB_PORT en .env si el 8081 está ocupado (y la URL de «docker» en environments.local.json).
       - "127.0.0.1:${WEB_PORT:-8081}:80"
+    volumes:
+      # Versiones del cliente de escritorio (dist/releases/ de build.py): se sirven en /downloads/client/.
+      - ./client-releases:/srv/client-releases:ro
     networks:
       default:
         {}

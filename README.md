@@ -142,9 +142,25 @@ O, en Windows, la opción **8** de `admin.ps1`, que crea el entorno si falta, in
 
 `build.py` usa PyInstaller y deja en `our-devices-client/dist/`:
 - la carpeta `OurDevices/` con `OurDevices.exe` (sin consola, con el icono de la app) y `environments.json` al lado;
-- un `.zip` listo para entregar, por ejemplo `OurDevices-1.2.0-windows-amd64.zip`.
+- un `.zip` listo para entregar, por ejemplo `OurDevices-1.3.0-windows-amd64.zip`.
 
 Antes de comprimir, el script ejecuta el ejecutable con `--self-test`: comprueba que tiene sus archivos y que apunta a producción, sin abrir ventanas. El ejecutable se genera para el sistema donde corres el script: el `.exe` se genera en Windows. La versión sale de `version.py`; súbela antes de cada entrega. `build/` y `dist/` están en `.gitignore`.
+
+#### 🔄 Publicar una versión (actualización automática)
+Desde la 1.3.0, el cliente empaquetado se actualiza solo: al iniciar y cada 6 horas lee
+`<web>/downloads/client/latest.json` de su servidor, descarga el `.zip` de su sistema, verifica su SHA-256,
+se cierra, reemplaza sus archivos (con respaldo; conserva el `environments.json` editado) y se vuelve a abrir.
+Con la ventana cerrada lo hace sin preguntar (se puede desactivar en **Configuración → Actualizaciones**);
+con la ventana abierta avisa y espera a **Reiniciar y actualizar**. Si la carpeta del programa no admite
+escritura (por ejemplo, `C:\Program Files`), avisa para descargarla desde la web.
+
+1. Sube `APP_VERSION` en `our-devices-client/version.py`.
+2. `python build.py --notes "Qué cambió"`: además del `.zip`, deja en `dist/releases/` el `.zip` y `latest.json`.
+3. Copia el contenido de `dist/releases/` a `client-releases/` en el servidor, junto a `compose.yaml`
+   (el contenedor de la web la monta y la sirve en `/downloads/client/`; no hace falta reiniciar).
+
+El panel web muestra el enlace **Descargar app de escritorio (Windows)** con la última versión publicada.
+Los equipos con la 1.2.0 o anterior se actualizan a mano una vez (no traen el actualizador).
 
 ### 🌐 Frontend
 ```bash

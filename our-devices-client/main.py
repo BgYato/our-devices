@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QUrl
+from PyQt6.QtCore import QSettings, QUrl
 from PyQt6.QtGui import QDesktopServices
 
 from PyQt6.QtWidgets import QApplication, QMessageBox
@@ -16,6 +16,7 @@ from services.auth import AuthService
 from services.device_specs_service import DeviceSpecsService
 from services.devices import DevicesService
 from services.linking import LinkResult, link_this_device, revoke_device_credential
+from services.update_manager import UpdateManager
 from ui.branding import brand_icon
 from ui.dashboard_window import DashboardWindow
 from ui.login_window import LoginWindow
@@ -74,6 +75,11 @@ class OurDevicesApp:
         self.tray.pause_toggled.connect(self.set_paused)
         self.tray.quit_requested.connect(self.quit)
 
+        self.updates = UpdateManager(self.server.web_url, APP_VERSION, self.preferences, self._window_visible)
+        self.updates.update_ready.connect(self._on_update_ready)
+        self.updates.install_requested.connect(self._on_install_requested)
+        self.tray.update_requested.connect(lambda: self.updates.install(background=not self._window_visible()))
+
         self.login_window: LoginWindow | None = None
         self.dashboard: DashboardWindow | None = None
         self.user: dict | None = None
@@ -82,6 +88,8 @@ class OurDevicesApp:
     # ---- Arranque -------------------------------------------------------------------------
 
     def start(self) -> None:
+        self._announce_new_version()
+        self.updates.start()
         credentials = agent_credentials.load()
         if credentials:
             self._start_agent(credentials["deviceId"], credentials["token"])
@@ -173,6 +181,7 @@ class OurDevicesApp:
             on_toggle_pause=self.set_paused,
             server_label=self._server_label(),
             on_change_server=self._change_server_action(),
+            update_manager=self.updates,
         )
         self.dashboard.resize(1180, 760)
         self.dashboard.show()
@@ -307,6 +316,7 @@ class OurDevicesApp:
             run_in_background(lambda: revoke_device_credential(DevicesService(api, ENDPOINTS), device_id))
         self._forget_account()
         self.server = new_server
+        self.updates.set_web_url(new_server.web_url)
         server_config.server_changed_since_last_run(new_server)  # recuerda el servidor nuevo
         self.user_api.base_url = new_server.api_url
         self.agent_api.base_url = new_server.api_url
@@ -328,6 +338,36 @@ class OurDevicesApp:
 
     def _on_agent_state(self, state: str, detail: str) -> None:
         self.tray.set_state(state, detail)
+
+    # ---- Actualizaciones ------------------------------------------------------------------
+
+    def _window_visible(self) -> bool:
+        return any(window is not None and window.isVisible() for window in (self.dashboard, self.login_window))
+
+    def _on_update_ready(self, info) -> None:
+        self.tray.set_update_available(info.version)
+        # Si se va a instalar sola (ventana cerrada), no hace falta avisar antes.
+        if self._window_visible() or not self.preferences.auto_update:
+            self.tray.notify(
+                "Actualización disponible",
+                f"La versión {info.version} de OurDevices está lista. Instálala desde el menú de la bandeja "
+                "o desde Configuración.",
+            )
+
+    def _on_install_requested(self, background: bool) -> None:
+        logger.info("Se cierra para instalar la actualización (en segundo plano: %s).", background)
+        self.quit()
+
+    def _announce_new_version(self) -> None:
+        """Tras actualizarse, avisa una vez en la bandeja con qué versión arrancó."""
+        settings = QSettings("OurDevices", "OurDevicesClient")
+        previous = settings.value("updates/lastRunVersion", "", type=str)
+        settings.setValue("updates/lastRunVersion", APP_VERSION)
+        if previous and previous != APP_VERSION:
+            from services.updater import is_newer
+
+            if is_newer(APP_VERSION, previous):
+                self.tray.notify("OurDevices se actualizó", f"Ahora tienes la versión {APP_VERSION}.")
 
     # ---- Salida ---------------------------------------------------------------------------
 

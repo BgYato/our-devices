@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteDevice, getDevices } from "../service/deviceService";
 import { Link } from "react-router-dom";
+import DesktopAppDownload from "../components/DesktopAppDownload";
 import DevicesGrid from "../components/DevicesGrid";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { useToast } from "../hooks/useToast";
@@ -101,6 +102,7 @@ function Dashboard() {
           <p className="mt-2 max-w-xl text-sm leading-6 text-slate-400">
             Consulta en un solo lugar la conexión, el rendimiento y la información de cada equipo.
           </p>
+          <DesktopAppDownload />
         </div>
         <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
           <p className="w-full text-xs text-slate-400 sm:w-auto sm:text-right" aria-live="polite">

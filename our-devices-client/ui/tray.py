@@ -21,6 +21,7 @@ class TrayController(QObject):
     open_web_requested = pyqtSignal()
     pause_toggled = pyqtSignal(bool)  # True = pausar
     quit_requested = pyqtSignal()
+    update_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -44,6 +45,10 @@ class TrayController(QObject):
         open_action.triggered.connect(self.open_requested.emit)
         web_action = QAction("Abrir panel web", self._menu)
         web_action.triggered.connect(self.open_web_requested.emit)
+        # Solo visible cuando hay una actualización descargada y lista.
+        self._update_action = QAction("", self._menu)
+        self._update_action.setVisible(False)
+        self._update_action.triggered.connect(self.update_requested.emit)
         quit_action = QAction("Salir de OurDevices", self._menu)
         quit_action.triggered.connect(self.quit_requested.emit)
 
@@ -52,6 +57,7 @@ class TrayController(QObject):
         self._menu.addSeparator()
         self._menu.addAction(open_action)
         self._menu.addAction(web_action)
+        self._menu.addAction(self._update_action)
         self._menu.addSeparator()
         self._menu.addAction(quit_action)
         self._icon.setContextMenu(self._menu)
@@ -77,6 +83,13 @@ class TrayController(QObject):
         self._pause_action.setText("Reanudar envío" if state == "paused" else "Pausar envío")
         # Sin equipo vinculado no hay nada que pausar.
         self._pause_action.setEnabled(state not in ("unlinked", "stopped"))
+
+    def set_update_available(self, version: str | None) -> None:
+        """Muestra u oculta «Actualizar a la versión X» en el menú."""
+        if not self._icon:
+            return
+        self._update_action.setText(f"Actualizar a la versión {version}" if version else "")
+        self._update_action.setVisible(bool(version))
 
     def notify(self, title: str, message: str, warning: bool = False) -> None:
         if self._icon:

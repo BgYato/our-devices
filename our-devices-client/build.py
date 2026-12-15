@@ -4,7 +4,12 @@ en Windows) en dist/OurDevices/ y un .zip listo para distribuir.
 
 Uso, con el entorno virtual del cliente activo:
     pip install -r requirements-build.txt
-    python build.py
+    python build.py [--notes "Qué cambió en esta versión"]
+
+Para publicar la versión (actualización automática de los clientes instalados), copia el contenido de
+dist/releases/ (el .zip y latest.json) a la carpeta client-releases/ del servidor, junto a compose.yaml:
+el nginx de la web los sirve en /downloads/client/. Si compilas la misma versión en Windows y en Linux,
+latest.json reúne los dos .zip.
 
 PyInstaller no compila para otro sistema: el .exe de Windows se genera en Windows y el binario
 de Linux, en Linux.
@@ -14,11 +19,15 @@ El ejecutable usa el ambiente «production» de environments.json y oculta el se
 ejecutable, así se puede revisar o ajustar sin recompilar.
 """
 
+import argparse
+import hashlib
+import json
 import os
 import platform
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 CLIENT_DIR = Path(__file__).resolve().parent
@@ -130,14 +139,57 @@ def self_test(app_dir: Path) -> None:
     print(f"  {result.stdout.strip() or 'OK'}")
 
 
-def make_zip(app_dir: Path, version: str) -> Path:
+def platform_key() -> str:
+    """Mismo formato que services/updater.platform_key(): windows-amd64, linux-x86_64..."""
     system = {"Windows": "windows", "Darwin": "macos"}.get(platform.system(), "linux")
-    archive = DIST_DIR / f"{APP_NAME}-{version}-{system}-{platform.machine().lower()}"
+    return f"{system}-{platform.machine().lower()}"
+
+
+def make_zip(app_dir: Path, version: str) -> Path:
+    archive = DIST_DIR / f"{APP_NAME}-{version}-{platform_key()}"
     print("→ Comprimiendo…")
     return Path(shutil.make_archive(str(archive), "zip", root_dir=DIST_DIR, base_dir=app_dir.name))
 
 
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def publish(archive: Path, version: str, notes: str) -> Path:
+    """
+    Deja en dist/releases/ el .zip y latest.json, que leen los clientes para actualizarse.
+    Si latest.json ya era de esta versión (otro sistema), le suma este build; si era de otra, lo reemplaza.
+    """
+    releases = DIST_DIR / "releases"
+    releases.mkdir(parents=True, exist_ok=True)
+    feed = releases / "latest.json"
+    try:
+        current = json.loads(feed.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        current = {}
+    builds = current.get("builds", {}) if current.get("version") == version else {}
+    for stale in releases.glob(f"{APP_NAME}-*.zip"):
+        if not stale.name.startswith(f"{APP_NAME}-{version}-"):
+            stale.unlink()
+    shutil.copy2(archive, releases / archive.name)
+    builds[platform_key()] = {"file": archive.name, "sha256": sha256_of(archive), "size": archive.stat().st_size}
+    feed.write_text(json.dumps({
+        "version": version,
+        "notes": notes or current.get("notes", "") if current.get("version") == version else notes,
+        "publishedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "builds": builds,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return releases
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Empaqueta y prepara la publicación del cliente.")
+    parser.add_argument("--notes", default="", help="Qué cambió en esta versión (se muestra a los usuarios).")
+    options = parser.parse_args()
     check_requirements()
     version = app_version()
     print(f"Empaquetando {APP_NAME} {version} para {platform.system()}…")
@@ -145,7 +197,11 @@ def main() -> None:
     app_dir = run_pyinstaller(icon)
     self_test(app_dir)
     archive = make_zip(app_dir, version)
-    print(f"\n✓ Listo.\n  Carpeta: {app_dir}\n  Zip:     {archive}")
+    releases = publish(archive, version, options.notes)
+    print(
+        f"\n✓ Listo.\n  Carpeta: {app_dir}\n  Zip:     {archive}\n"
+        f"  Para publicar: copia el contenido de {releases} a client-releases/ en el servidor."
+    )
 
 
 if __name__ == "__main__":

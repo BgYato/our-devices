@@ -187,6 +187,7 @@ class DashboardWindow(QWidget):
         on_toggle_pause=None,
         server_label: str = "",
         on_change_server=None,
+        update_manager=None,
     ):
         super().__init__()
         self.user = user
@@ -197,6 +198,7 @@ class DashboardWindow(QWidget):
         self.web_url = web_url.rstrip("/")
         self.server_label = server_label
         self._on_change_server = on_change_server
+        self.updates = update_manager
         self._tray_available = tray_available
         self.on_logout = on_logout
         self.on_session_expired = on_session_expired
@@ -224,6 +226,7 @@ class DashboardWindow(QWidget):
         root.setSpacing(16)
         root.addWidget(self._build_header())
         root.addWidget(self._build_link_banner())
+        root.addWidget(self._build_update_banner())
         self.pages = QStackedWidget()
         self.pages.addWidget(self._build_home_page())
         self.pages.addWidget(self._build_settings_page())
@@ -242,6 +245,9 @@ class DashboardWindow(QWidget):
         self.clock_timer = QTimer(self)
         self.clock_timer.timeout.connect(self._refresh_relative_times)
         self.clock_timer.start(RELATIVE_TIME_REFRESH_MS)
+        if self.updates:
+            self.updates.state_changed.connect(self._on_update_state)
+            self._on_update_state(self.updates.state, self.updates.detail)
         self.refresh_devices()
 
     # ==== Construcción =====================================================================
@@ -305,6 +311,21 @@ class DashboardWindow(QWidget):
         layout.addWidget(self.link_banner_button)
         self.link_banner.hide()
         return self.link_banner
+
+    def _build_update_banner(self) -> QWidget:
+        """Aviso de que hay una versión nueva descargada, con el botón para instalarla."""
+        self.update_banner = QFrame()
+        self.update_banner.setObjectName("banner")
+        layout = QHBoxLayout(self.update_banner)
+        layout.setContentsMargins(16, 10, 12, 10)
+        self.update_banner_text = _label("", "bannerText", wrap=True)
+        button = QPushButton("Reiniciar y actualizar")
+        button.setObjectName("primaryButton")
+        button.clicked.connect(self._install_update)
+        layout.addWidget(self.update_banner_text, 1)
+        layout.addWidget(button)
+        self.update_banner.hide()
+        return self.update_banner
 
     def _build_home_page(self) -> QWidget:
         page = QWidget()
@@ -588,6 +609,39 @@ class DashboardWindow(QWidget):
             advanced_layout.addSpacing(6)
             advanced_layout.addLayout(server_row)
             layout.addWidget(advanced)
+
+        if self.updates:
+            updates, updates_layout = self._settings_group(
+                "Actualizaciones",
+                f"Versión instalada: {APP_VERSION}. OurDevices busca versiones nuevas al iniciar y cada 6 horas "
+                "en tu servidor.",
+            )
+            self.update_status = _label("", "optionHint", wrap=True)
+            updates_layout.addSpacing(4)
+            updates_layout.addWidget(self.update_status)
+            update_row = QHBoxLayout()
+            self.update_check_button = QPushButton("Buscar actualizaciones")
+            self.update_check_button.setObjectName("secondaryButton")
+            self.update_check_button.clicked.connect(lambda: self.updates.check(manual=True))
+            self.update_install_button = QPushButton("Reiniciar y actualizar")
+            self.update_install_button.setObjectName("primaryButton")
+            self.update_install_button.clicked.connect(self._install_update)
+            self.update_install_button.hide()
+            update_row.addWidget(self.update_check_button)
+            update_row.addWidget(self.update_install_button)
+            update_row.addStretch(1)
+            updates_layout.addSpacing(4)
+            updates_layout.addLayout(update_row)
+            self.auto_update_checkbox, auto_update_hint = self._option(
+                updates_layout, "Instalar las actualizaciones automáticamente",
+                self.preferences.auto_update, True,
+                lambda value: setattr(self.preferences, "auto_update", value),
+            )
+            auto_update_hint.setText(
+                "Se instalan con la ventana cerrada: OurDevices se reinicia solo en unos segundos y sigue "
+                "en la bandeja. Con la ventana abierta, te avisa primero."
+            )
+            layout.addWidget(updates)
 
         about, about_layout = self._settings_group("Acerca de")
         about_grid = QGridLayout()
@@ -1061,9 +1115,30 @@ class DashboardWindow(QWidget):
         if answer == QMessageBox.StandardButton.Yes:
             self.on_logout()
 
+    def _on_update_state(self, state: str, detail: str) -> None:
+        if self._disposed:
+            return
+        ready = state == "ready"
+        version = self.updates.available.version if self.updates and self.updates.available else ""
+        self.update_banner_text.setText(f"Hay una versión nueva de OurDevices ({version}) lista para instalarse.")
+        self.update_banner.setVisible(ready)
+        if hasattr(self, "update_status"):
+            self.update_status.setText(detail or "Aún no se ha buscado.")
+            self.update_install_button.setVisible(ready)
+            self.update_check_button.setEnabled(state not in ("checking", "downloading", "installing"))
+
+    def _install_update(self) -> None:
+        if self.updates:
+            self.updates.install(background=False)
+
     def dispose(self):
         """Cierra la ventana definitivamente (al cerrar sesión o salir)."""
         self._disposed = True
+        if self.updates:
+            try:
+                self.updates.state_changed.disconnect(self._on_update_state)
+            except TypeError:
+                pass
         self.refresh_timer.stop()
         self.clock_timer.stop()
         for signal, slot in (
