@@ -28,6 +28,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -101,6 +102,57 @@ def make_icon() -> Path | None:
         print("  (no se pudo generar el icono; se usará el de por defecto)")
         return None
     return path
+
+
+def running_from(folder: Path) -> list[tuple[int, str]]:
+    """Procesos cuyo ejecutable está dentro de folder (p. ej. OurDevices abierto desde dist/)."""
+    try:
+        import psutil
+    except ImportError:
+        return []
+    folder = folder.resolve()
+    found = []
+    for process in psutil.process_iter(["pid", "name", "exe"]):
+        try:
+            exe = process.info.get("exe")
+            if exe and folder in Path(exe).resolve().parents:
+                found.append((process.info["pid"], process.info.get("name") or Path(exe).name))
+        except (psutil.Error, OSError, ValueError):
+            continue
+    return found
+
+
+def clean_previous_build() -> None:
+    """
+    Borra dist/OurDevices antes de PyInstaller. En Windows no se pueden borrar los archivos de un programa
+    en marcha: si OurDevices está abierto desde ahí, se dice cuál cerrar. Si el bloqueo es pasajero
+    (el antivirus revisando archivos recién creados), se reintenta unos segundos.
+    """
+    app_dir = DIST_DIR / APP_NAME
+    if not app_dir.exists():
+        return
+    running = running_from(app_dir)
+    if running:
+        listed = ", ".join(f"{name} (PID {pid})" for pid, name in running)
+        fail(
+            f"OurDevices está abierto desde {app_dir} y Windows no deja reemplazar sus archivos: {listed}.\n"
+            "  Ciérralo (icono de la bandeja → «Salir de OurDevices») y vuelve a empaquetar.\n"
+            "  Consejo: para usarlo, copia la carpeta a otro sitio (p. ej. %LOCALAPPDATA%\\Programs\\OurDevices)\n"
+            "  en vez de abrirlo desde dist\\, que se borra en cada empaquetado."
+        )
+    last_error = None
+    for _ in range(5):
+        try:
+            shutil.rmtree(app_dir)
+            return
+        except OSError as error:
+            last_error = error
+            time.sleep(2)
+    fail(
+        f"No se pudo borrar el empaquetado anterior ({app_dir}): {last_error}.\n"
+        "  Algún programa tiene abiertos sus archivos (OurDevices, una ventana del Explorador en esa carpeta\n"
+        "  o el antivirus). Ciérralo o borra la carpeta a mano y vuelve a intentarlo."
+    )
 
 
 def run_pyinstaller(icon: Path | None) -> Path:
@@ -220,6 +272,7 @@ def main() -> None:
     version = app_version()
     print(f"Empaquetando {APP_NAME} {version} para {platform.system()}…")
     icon = make_icon()
+    clean_previous_build()
     app_dir = run_pyinstaller(icon)
     self_test(app_dir)
     archive = make_zip(app_dir, version)
