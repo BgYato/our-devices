@@ -12,6 +12,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.LocalDateTime;
 
@@ -26,6 +27,12 @@ public class ExceptionGenericHandlerAdvice {
                 .findFirst()
                 .orElse("Los datos enviados no son válidos.");
         return build(HttpStatus.BAD_REQUEST, "1001", description, ex);
+    }
+
+    /** Parámetro de la URL con un formato que no se puede convertir (por ejemplo, una fecha mal escrita). */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorInfo> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return build(HttpStatus.BAD_REQUEST, "1001", "El parámetro «" + ex.getName() + "» no tiene un formato válido.", ex);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

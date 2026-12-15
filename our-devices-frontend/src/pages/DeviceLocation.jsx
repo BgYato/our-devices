@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import DeviceLocationMap from "../components/map/DeviceLocationMap";
 import DeviceHistory from "../components/history/DeviceHistory";
+import DeviceRoute from "../components/route/DeviceRoute";
 import RemoteAccess from "../components/RemoteAccess";
 import { formatDuration } from "../utils/history";
 import useVisiblePolling from "../hooks/useVisiblePolling";
@@ -82,6 +83,19 @@ function DeviceList({ title, devices, selectedId, onSelect, online }) {
 export default function DeviceLocation() {
   const { deviceId } = useParams();
   const navigate = useNavigate();
+  // Vista del mapa: la ubicación actual o el recorrido por días (?vista=recorrido, para poder enlazarla).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const routeView = searchParams.get("vista") === "recorrido";
+  const setRouteView = (value) =>
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        if (value) next.set("vista", "recorrido");
+        else next.delete("vista");
+        return next;
+      },
+      { replace: true },
+    );
   const [devices, setDevices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -259,16 +273,39 @@ export default function DeviceLocation() {
         </aside>
 
         <section className="flex min-h-[48vh] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-xl shadow-black/20 lg:min-h-0">
-          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
             <div>
-              <p className="text-sm font-semibold text-slate-100">Ubicación</p>
+              <p className="text-sm font-semibold text-slate-100">{routeView ? "Recorrido" : "Ubicación"}</p>
               <p className="mt-0.5 text-xs text-slate-400">
-                {hasLocation
-                  ? `Último reporte: ${formatRelative(telemetry.locationCapturedAt)}`
-                  : "Mapa del dispositivo seleccionado"}
+                {routeView
+                  ? "Por dónde pasó el dispositivo cada día"
+                  : hasLocation
+                    ? `Último reporte: ${formatRelative(telemetry.locationCapturedAt)}`
+                    : "Mapa del dispositivo seleccionado"}
               </p>
             </div>
-            {hasLocation ? (
+            {device ? (
+              <div role="tablist" aria-label="Vista del mapa" className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs font-medium">
+                {[
+                  { value: false, label: "Ahora" },
+                  { value: true, label: "Recorrido" },
+                ].map((tab) => (
+                  <button
+                    key={tab.label}
+                    type="button"
+                    role="tab"
+                    aria-selected={routeView === tab.value}
+                    onClick={() => setRouteView(tab.value)}
+                    className={`rounded-md px-3 py-1 transition ${
+                      routeView === tab.value ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-slate-800"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {hasLocation && !routeView ? (
               <a
                 href={`https://www.openstreetmap.org/?mlat=${telemetry.latitude}&mlon=${telemetry.longitude}#map=16/${telemetry.latitude}/${telemetry.longitude}`}
                 target="_blank"
@@ -279,7 +316,13 @@ export default function DeviceLocation() {
               </a>
             ) : null}
           </div>
-          {hasLocation ? (
+          {device && routeView ? (
+            <DeviceRoute
+              key={device.id}
+              deviceId={device.id}
+              sharingLocation={telemetry?.locationSharingEnabled === true || hasLocation}
+            />
+          ) : hasLocation ? (
             <div
               role="region"
               aria-label={`Mapa de ${displayName}`}
@@ -307,12 +350,12 @@ export default function DeviceLocation() {
               </div>
             </div>
           )}
-          {locationIsStale ? (
+          {locationIsStale && !routeView ? (
             <p role="status" className="border-t border-amber-900/70 bg-amber-950/30 px-4 py-2.5 text-xs text-amber-200">
               La ubicación no se actualiza desde hace más de cinco minutos.
             </p>
           ) : null}
-          {lowLocationAccuracy ? (
+          {lowLocationAccuracy && !routeView ? (
             <p role="status" className="border-t border-amber-900/70 bg-amber-950/30 px-4 py-2.5 text-xs text-amber-200">
               Windows reporta una precisión aproximada de {Math.round(locationAccuracy / 1000)} km.
               El marcador no debe interpretarse como una ubicación exacta.
@@ -458,6 +501,15 @@ export default function DeviceLocation() {
                     value={formatDate(telemetry?.locationCapturedAt)}
                   />
                 </dl>
+                {!routeView ? (
+                  <button
+                    type="button"
+                    onClick={() => setRouteView(true)}
+                    className="mt-3 w-full rounded-lg border border-blue-800 bg-blue-950/40 px-3 py-2 text-xs font-semibold text-blue-200 transition hover:bg-blue-900/50"
+                  >
+                    Ver recorrido del día
+                  </button>
+                ) : null}
                 <p className="mt-3 text-[11px] leading-4 text-slate-400">
                   La ubicación se comparte solo con el permiso y consentimiento del usuario.
                   Mapa © OpenStreetMap contributors.

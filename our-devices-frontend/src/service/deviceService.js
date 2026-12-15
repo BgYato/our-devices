@@ -54,6 +54,27 @@ export const getDeviceHistory = async (deviceId, hours) => {
   }
 };
 
+/** Recorrido del dispositivo entre from y to (ISO): { from, to, retentionDays, points }. */
+export const getDeviceRoute = async (deviceId, { from, to }) => {
+  try {
+    const response = await axiosInstance.get(`/devices/${deviceId}/route`, { params: { from, to } });
+    return response.data;
+  } catch (error) {
+    console.error("Error obteniendo el recorrido:", error);
+    throw error;
+  }
+};
+
+/** Borra todo el recorrido guardado del dispositivo. */
+export const deleteDeviceRoute = async (deviceId) => {
+  try {
+    await axiosInstance.delete(`/devices/${deviceId}/route`);
+  } catch (error) {
+    console.error("Error borrando el recorrido:", error);
+    throw error;
+  }
+};
+
 /**
  * Enlace al escritorio remoto del equipo en MeshCentral: { url, needsLogin, description }.
  * needsLogin = su cuenta de MeshCentral aún no existe (se crea al entrar una vez con Cuenta bgyato).

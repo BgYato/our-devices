@@ -7,7 +7,9 @@ import com.bgyato.our_devices.models.dto.device.DevicesResponseDTO;
 import com.bgyato.our_devices.models.dto.device.DevicesUpdateDTO;
 import com.bgyato.our_devices.models.dto.device.DeviceHeartbeatDTO;
 import com.bgyato.our_devices.models.dto.device.DeviceHistoryResponseDTO;
+import com.bgyato.our_devices.models.dto.device.DeviceRouteResponseDTO;
 import com.bgyato.our_devices.services.impl.DeviceHistoryService;
+import com.bgyato.our_devices.services.impl.LocationHistoryService;
 import com.bgyato.our_devices.services.interfaces.IDeviceService;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
@@ -17,6 +19,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.util.List;
 
 @RestController
@@ -27,6 +30,7 @@ public class DevicesController {
     private final IDeviceService deviceService;
     private final DeviceAgentTokenService agentTokenService;
     private final DeviceHistoryService historyService;
+    private final LocationHistoryService locationHistoryService;
 
     @PostMapping("")
     public ResponseEntity<DevicesResponseDTO> saveDevice(@Valid @RequestBody DevicesCreateDTO devicesCreateDTO,
@@ -96,6 +100,23 @@ public class DevicesController {
                                                                @RequestParam(defaultValue = "24") int hours,
                                                                @AuthenticationPrincipal UserDetails user) {
         return ResponseEntity.ok(historyService.getHistory(id, user.getUsername(), hours));
+    }
+
+    /** Recorrido entre from y to (ISO-8601; por defecto, las últimas 24 h; máx. 7 días, se guardan 30). */
+    @GetMapping("/{id}/route")
+    public ResponseEntity<DeviceRouteResponseDTO> getRoute(@PathVariable String id,
+                                                           @RequestParam(required = false) Instant from,
+                                                           @RequestParam(required = false) Instant to,
+                                                           @AuthenticationPrincipal UserDetails user) {
+        return ResponseEntity.ok(locationHistoryService.getRoute(id, user.getUsername(), from, to));
+    }
+
+    /** Borra todo el recorrido guardado del dispositivo. */
+    @DeleteMapping("/{id}/route")
+    public ResponseEntity<Void> deleteRoute(@PathVariable String id,
+                                            @AuthenticationPrincipal UserDetails user) {
+        locationHistoryService.deleteRoute(id, user.getUsername());
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/disconnect")

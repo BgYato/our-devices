@@ -4,6 +4,7 @@ import com.bgyato.our_devices.controllers.DevicesController;
 import com.bgyato.our_devices.models.entities.UserEntity;
 import com.bgyato.our_devices.repositories.IUserRepository;
 import com.bgyato.our_devices.services.impl.DeviceHistoryService;
+import com.bgyato.our_devices.services.impl.LocationHistoryService;
 import com.bgyato.our_devices.services.interfaces.IDeviceService;
 import com.bgyato.our_devices.services.interfaces.IUserService;
 import org.junit.jupiter.api.AfterEach;
@@ -113,7 +114,8 @@ class OidcUserAuthenticationConverterTest {
         IDeviceService devices = mock(IDeviceService.class);
         when(devices.getDevicesForCurrentUser("u1")).thenReturn(List.of());
         MockMvc mvc = MockMvcBuilders.standaloneSetup(
-                        new DevicesController(devices, mock(DeviceAgentTokenService.class), mock(DeviceHistoryService.class)))
+                        new DevicesController(devices, mock(DeviceAgentTokenService.class), mock(DeviceHistoryService.class),
+                                mock(LocationHistoryService.class)))
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .build();
         SecurityContextHolder.getContext().setAuthentication(converter.convert(jwt));

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import {
   formatDateTime,
   formatNetwork,
@@ -84,6 +85,14 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
         <p className="min-w-0 truncate text-[11px] text-slate-400" title={lastSeenExact}>
           Última señal: {lastSeen}
         </p>
+        {telemetry?.locationSharingEnabled ? (
+          <Link
+            to={`/dashboard/devices/${device.id}/location?vista=recorrido`}
+            className="shrink-0 text-[11px] font-medium text-blue-300 transition hover:text-blue-200"
+          >
+            Recorrido →
+          </Link>
+        ) : null}
       </div>
 
       <div className="mt-3 flex gap-2">

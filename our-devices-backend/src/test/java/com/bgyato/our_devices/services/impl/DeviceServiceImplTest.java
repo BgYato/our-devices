@@ -40,6 +40,9 @@ class DeviceServiceImplTest {
     @Mock
     private DeviceHistoryService historyService;
 
+    @Mock
+    private LocationHistoryService locationHistoryService;
+
     @InjectMocks
     private DeviceServiceImpl service;
 

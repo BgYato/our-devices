@@ -40,6 +40,7 @@ public class DeviceServiceImpl implements IDeviceService {
     private final IDeviceTypeRepository deviceTypeRepository;
     private final IDeviceTelemetryRepository telemetryRepository;
     private final DeviceHistoryService historyService;
+    private final LocationHistoryService locationHistoryService;
 
     @Override
     @Transactional
@@ -128,6 +129,7 @@ public class DeviceServiceImpl implements IDeviceService {
         applyLocation(telemetry, heartbeat, now);
         telemetry.setCapturedAt(now);
         historyService.recordHeartbeat(device, previousStatus, previousLastSeen, heartbeat, telemetry, now);
+        locationHistoryService.record(device, heartbeat, now);
         device.setTelemetry(telemetry);
         telemetryRepository.save(telemetry);
 
