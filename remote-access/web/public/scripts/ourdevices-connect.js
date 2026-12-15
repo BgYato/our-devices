@@ -5,8 +5,9 @@
 //   - pulsa "Conectar" en cuanto el equipo está listo (lo mismo que haría el usuario: los permisos y el
 //     consentimiento del grupo siguen aplicando);
 //   - con odkiosk=1 deja solo el escritorio (sin pestañas, barras ni paneles de MeshCentral);
-//   - con odparent=<origen> avisa a Our Devices del estado de la conexión y atiende sus órdenes
-//     (Ctrl+Alt+Supr, reconectar), solo desde la ventana padre y con ese origen.
+//   - con odparent=<origen> avisa a Our Devices del estado de la conexión (y de latencia, duración y si
+//     el control está activo) y atiende sus órdenes: atajos de teclado, escribir texto, portapapeles,
+//     solo ver / controlar y reconectar. Solo desde la ventana padre y con ese origen.
 (function () {
   'use strict';
   if (window.__ourDevicesConnect) return; // por si se carga dos veces
@@ -102,15 +103,91 @@
   }
 
   // ---- Órdenes de Our Devices ----
+  // Atajos permitidos (formato de MeshCentral: 0x01 Shift, 0x02 Alt, 0x08 Ctrl, 0x10 Win en el byte alto; tecla abajo).
+  var SHORTCUTS = [0x0A002E, 0x09001B, 0x100000, 0x10004C, 0x100044, 0x100045, 0x100052, 0x100049, 0x020009, 0x020073, 0x08001B, 0x00002C, 0x00001B];
+  var MAX_TYPE = 2000, MAX_CLIP = 65535;
+  var CLIP_TAG = 7701; // etiqueta de nuestras peticiones de portapapeles: el agente la devuelve tal cual
+  var hooked = false, clipSetPending = false;
+
+  function connected() { return hasDesktop() && desktop.State === 3; }
+
+  /** Las respuestas del portapapeles llegan por la conexión de MeshCentral: se interceptan las nuestras. */
+  function hookServer() {
+    if (hooked || typeof meshserver === 'undefined' || !meshserver || typeof meshserver.onMessage !== 'function') return hooked;
+    var original = meshserver.onMessage;
+    meshserver.onMessage = function (server, message) {
+      try {
+        if (message && message.type === 'getclip' && message.tag === CLIP_TAG) {
+          post('clipboard', { text: typeof message.data === 'string' ? message.data : '' });
+          return;
+        }
+        if (message && message.type === 'setclip' && clipSetPending) {
+          clipSetPending = false;
+          post('clipboard-set', { success: message.success !== false });
+        }
+      } catch (e) { }
+      return original.apply(this, arguments);
+    };
+    hooked = true;
+    return true;
+  }
+
+  function sendShortcut(code) {
+    if (SHORTCUTS.indexOf(code) === -1 || !connected()) return;
+    if (code === 0x0A002E) { sendCAD(); return; }
+    // deskSendKeys() envía lo elegido en su selector: se elige (y se añade si falta) y se pulsa.
+    var select = document.getElementById('deskkeys');
+    if (!select || typeof deskSendKeys !== 'function') return;
+    var value = String(code), found = false;
+    for (var i = 0; i < select.options.length; i++) { if (select.options[i].value === value) { found = true; } }
+    if (!found) { var option = document.createElement('option'); option.value = value; option.textContent = value; select.appendChild(option); }
+    select.value = value;
+    deskSendKeys();
+  }
+
+  function typeText(text) {
+    if (typeof text !== 'string' || !text || text.length > MAX_TYPE || !connected() || typeof showDeskTypeEx !== 'function') return;
+    showDeskTypeEx(text);
+  }
+
+  function setRemoteClipboard(text) {
+    if (typeof text !== 'string' || text.length > MAX_CLIP || !connected()) return;
+    if (desktop.m && desktop.m.setClipboard) { desktop.m.setClipboard(text); post('clipboard-set', { success: true }); return; }
+    hookServer();
+    clipSetPending = true;
+    meshserver.send({ action: 'msg', type: 'setclip', nodeid: currentNode._id, data: text });
+  }
+
+  function getRemoteClipboard() {
+    if (!connected()) return;
+    if (desktop.m && desktop.m.getClipboard) { post('clipboard', { text: desktop.m.getClipboard() || '' }); return; }
+    if (!hookServer()) { post('clipboard', { text: '', error: 'no disponible' }); return; }
+    meshserver.send({ action: 'msg', type: 'getclip', nodeid: currentNode._id, tag: CLIP_TAG });
+  }
+
+  function setControl(enabled) {
+    var box = document.getElementById('DeskControl');
+    if (!box || typeof toggleKvmControl !== 'function') return;
+    box.checked = !!enabled;
+    toggleKvmControl(); // lo guarda como preferencia de MeshCentral, igual que la casilla "Input"
+  }
+
   window.addEventListener('message', function (event) {
     if (!parentOrigin || event.source !== window.parent || event.origin !== parentOrigin) return;
     var data = event.data;
     if (!data || data.source !== 'ourdevices') return;
     try {
-      if (data.action === 'cad' && typeof sendCAD === 'function') { sendCAD(); }
-      if (data.action === 'connect') {
-        if (kiosk) { document.documentElement.classList.add('od-kiosk'); }
-        startConnecting();
+      switch (data.action) {
+        case 'cad': if (typeof sendCAD === 'function') { sendCAD(); } break;
+        case 'keys': sendShortcut(Number(data.code)); break;
+        case 'type': typeText(data.text); break;
+        case 'clipset': setRemoteClipboard(data.text); break;
+        case 'clipget': getRemoteClipboard(); break;
+        case 'control': setControl(data.enabled); break;
+        case 'connect':
+          if (kiosk) { document.documentElement.classList.add('od-kiosk'); }
+          startConnecting();
+          break;
       }
     } catch (e) { warn('error: ' + e.message); }
   });
@@ -125,7 +202,21 @@
       post('state', { state: state });
       if (state === 'connected' && typeof deskAdjust === 'function') { try { deskAdjust(); } catch (e) { } }
     }
+    if (state === 'connected') { postStats(); }
   }, TICK_MS);
+
+  // Latencia, duración y si el control está activo (para el indicador de Our Devices): solo si algo cambió.
+  var lastStats = '';
+  function postStats() {
+    var latency = (desktop.latency && desktop.latency.current >= 0) ? desktop.latency.current : null;
+    var seconds = desktop.startTime ? Math.floor((new Date() - desktop.startTime) / 1000) : 0;
+    var box = document.getElementById('DeskControl');
+    var control = box ? !!box.checked : true;
+    var key = latency + '|' + seconds + '|' + control;
+    if (key === lastStats) return;
+    lastStats = key;
+    post('stats', { latency: latency, seconds: seconds, control: control });
+  }
 
   startConnecting();
 })();

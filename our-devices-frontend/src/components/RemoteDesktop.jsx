@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getRemoteSession } from "../service/deviceService";
 import { getDeviceName } from "../utils/device";
+import RemoteToolbar from "./RemoteToolbar";
 
 /** Origen de MeshCentral configurado al compilar; la CSP (frame-src) solo permite este. */
 const REMOTE_ORIGIN = (() => {
@@ -111,6 +112,10 @@ export default function RemoteDesktop({ device, onClose }) {
   const iframeRef = useRef(null);
   // Estado de la conexión que informa MeshCentral: idle | loading | connecting | connected | disconnected | failed | unknown
   const [remote, setRemote] = useState({ state: "idle", reason: "" });
+  // Latencia, duración y control; y respuestas del portapapeles (objetos nuevos en cada mensaje, para que se noten).
+  const [stats, setStats] = useState(null);
+  const [remoteClipboard, setRemoteClipboard] = useState(null);
+  const [clipboardSet, setClipboardSet] = useState(null);
   const remoteOrigin = (() => {
     try {
       return src ? new URL(src).origin : null;
@@ -126,8 +131,20 @@ export default function RemoteDesktop({ device, onClose }) {
       if (!remoteOrigin || event.origin !== remoteOrigin) return;
       if (event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data;
-      if (!data || data.source !== "ourdevices-remote" || data.type !== "state") return;
-      setRemote({ state: String(data.state || ""), reason: typeof data.reason === "string" ? data.reason : "" });
+      if (!data || data.source !== "ourdevices-remote") return;
+      if (data.type === "state") {
+        setRemote({ state: String(data.state || ""), reason: typeof data.reason === "string" ? data.reason : "" });
+      } else if (data.type === "stats") {
+        setStats({
+          latency: Number.isFinite(data.latency) ? data.latency : null,
+          seconds: Number.isFinite(data.seconds) ? data.seconds : 0,
+          control: data.control !== false,
+        });
+      } else if (data.type === "clipboard") {
+        setRemoteClipboard({ text: typeof data.text === "string" ? data.text : "", error: Boolean(data.error) });
+      } else if (data.type === "clipboard-set") {
+        setClipboardSet({ success: data.success !== false });
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -136,6 +153,7 @@ export default function RemoteDesktop({ device, onClose }) {
   // Cada carga del equipo empieza sin estado.
   useEffect(() => {
     setRemote({ state: "idle", reason: "" });
+    setStats(null);
   }, [src, attempt]);
 
   // Si MeshCentral nunca informa (script antiguo), se deja ver el iframe para no tapar nada.
@@ -146,9 +164,9 @@ export default function RemoteDesktop({ device, onClose }) {
   }, [phase, showingDevice, remote.state]);
 
   const sendToRemote = useCallback(
-    (action) => {
+    (action, extra = {}) => {
       if (!remoteOrigin) return;
-      iframeRef.current?.contentWindow?.postMessage({ source: "ourdevices", action }, remoteOrigin);
+      iframeRef.current?.contentWindow?.postMessage({ ...extra, source: "ourdevices", action }, remoteOrigin);
     },
     [remoteOrigin],
   );
@@ -294,25 +312,6 @@ export default function RemoteDesktop({ device, onClose }) {
           <p className="truncate text-sm font-semibold text-slate-100">{name}</p>
           <p className="truncate text-[11px] text-slate-400">Acceso remoto</p>
         </div>
-        {remote.state === "connected" ? (
-          <>
-            <button
-              type="button"
-              onClick={() => sendToRemote("cad")}
-              title="Envía Ctrl+Alt+Supr al equipo remoto"
-              className="hidden rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:bg-slate-800 sm:inline-block"
-            >
-              Ctrl+Alt+Supr
-            </button>
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:bg-slate-800"
-            >
-              Pantalla completa
-            </button>
-          </>
-        ) : null}
         <button
           type="button"
           onClick={() => {
@@ -342,6 +341,16 @@ export default function RemoteDesktop({ device, onClose }) {
           Cerrar
         </button>
       </header>
+
+      {remote.state === "connected" && phase === "ready" ? (
+        <RemoteToolbar
+          send={sendToRemote}
+          stats={stats}
+          remoteClipboard={remoteClipboard}
+          clipboardSet={clipboardSet}
+          onFullscreen={toggleFullscreen}
+        />
+      ) : null}
 
       {remote.state === "failed" ? (
         <p className="border-b border-amber-900/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
