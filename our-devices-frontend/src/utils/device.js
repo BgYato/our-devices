@@ -123,3 +123,18 @@ export const sortDevices = (devices) =>
 
 /** El equipo tiene el agente de acceso remoto (MeshCentral) y su dueño lo permite. */
 export const hasRemoteAccess = (device) => device?.remoteAccessEnabled === true;
+
+/** Nombres de los tipos de red que envían el móvil (expo-network) y el cliente de escritorio. */
+const NETWORK_NAMES = {
+  WIFI: "Wi-Fi",
+  ETHERNET: "Ethernet",
+  CELLULAR: "Datos móviles",
+  BLUETOOTH: "Bluetooth",
+  VPN: "VPN",
+  WIMAX: "WiMAX",
+  NONE: "Sin conexión",
+  UNKNOWN: "Desconocida",
+  OTHER: "Otra",
+};
+
+export const formatNetworkType = (type) => (type ? (NETWORK_NAMES[String(type).toUpperCase()] ?? type) : null);

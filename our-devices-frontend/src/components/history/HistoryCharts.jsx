@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LOCALE } from "../../utils/device";
+import { formatNetworkType, LOCALE } from "../../utils/device";
 import { formatDateTimeShort, formatDuration, GAP_MS } from "../../utils/history";
 
 /*
@@ -184,7 +184,6 @@ const END_REASONS = {
   timeout: "dejó de enviar señales",
 };
 
-const NETWORK_NAMES = { WIFI: "Wi-Fi", ETHERNET: "Ethernet", CELLULAR: "Datos móviles" };
 
 /** Franja con los períodos en que el dispositivo estuvo activo. */
 export function ActivityTimeline({ sessions, from, to }) {
@@ -253,7 +252,7 @@ export function ActivityTimeline({ sessions, from, to }) {
               : "Sigue activo"}
           </p>
           {hover.connectionType ? (
-            <p className="text-slate-400">Red: {NETWORK_NAMES[hover.connectionType] ?? hover.connectionType}</p>
+            <p className="text-slate-400">Red: {formatNetworkType(hover.connectionType)}</p>
           ) : null}
         </Tooltip>
       ) : null}

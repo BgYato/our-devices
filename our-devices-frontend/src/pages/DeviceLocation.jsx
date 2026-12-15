@@ -8,6 +8,7 @@ import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
 import {
   formatDateTime as formatDate,
+  formatNetworkType,
   formatRelative,
   formatPercent,
   formatStorage,
@@ -19,7 +20,6 @@ import {
   sortDevices,
 } from "../utils/device";
 
-const NETWORK_NAMES = { WIFI: "Wi-Fi", ETHERNET: "Ethernet", CELLULAR: "Datos móviles" };
 
 function hasInfoValue(value) {
   if (value === null || value === undefined || String(value).trim() === "") return false;
@@ -403,7 +403,7 @@ export default function DeviceLocation() {
                     label="Tipo de red"
                     value={
                       telemetry?.networkType
-                        ? `${NETWORK_NAMES[telemetry.networkType] ?? telemetry.networkType}${telemetry.wifiSsid ? ` · ${telemetry.wifiSsid}` : ""}`
+                        ? `${formatNetworkType(telemetry.networkType)}${telemetry.wifiSsid ? ` · ${telemetry.wifiSsid}` : ""}`
                         : null
                     }
                   />
