@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
  * remote-access/web/public/scripts/ourdevices-connect.js, que rechaza cualquier otro.
  */
 const SHORTCUTS = [
+  { code: 0x00000d, label: "Enter" },
+  { code: 0x000009, label: "Tab" },
   { code: 0x0a002e, label: "Ctrl + Alt + Supr" },
   { code: 0x09001b, label: "Ctrl + Shift + Esc", hint: "Administrador de tareas" },
   { code: 0x100000, label: "Win", hint: "Menú Inicio" },
@@ -185,12 +187,13 @@ function ClipboardPanel({ send, remoteClipboard, clipboardSet }) {
 
 function TypePanel({ send, onDone }) {
   const [text, setText] = useState("");
+  const [enter, setEnter] = useState(false);
 
   return (
     <div className="space-y-2 border-t border-slate-800 px-3 py-2">
       <p className="text-[11px] text-slate-400">
-        Se teclea en el equipo tal cual, letra por letra. Antes, deja el cursor del equipo donde va el texto. Útil donde no
-        funciona pegar, como la pantalla de inicio de sesión de Windows.
+        Se teclea en el equipo tal cual, letra por letra; cada salto de línea es un Enter. Antes, deja el cursor del equipo
+        donde va el texto. Útil donde no funciona pegar, como la pantalla de inicio de sesión de Windows.
       </p>
       <textarea
         value={text}
@@ -204,7 +207,7 @@ function TypePanel({ send, onDone }) {
           type="button"
           disabled={!text}
           onClick={() => {
-            send("type", { text });
+            send("type", { text, enter });
             setText("");
             onDone();
           }}
@@ -212,7 +215,11 @@ function TypePanel({ send, onDone }) {
         >
           Escribir en el equipo
         </button>
-        <span className="text-[11px] text-slate-500">
+        <label className="flex items-center gap-1.5 text-[11px] text-slate-300">
+          <input type="checkbox" checked={enter} onChange={(event) => setEnter(event.target.checked)} />
+          Pulsar Enter al terminar
+        </label>
+        <span className="ml-auto text-[11px] text-slate-500">
           {text.length}/{MAX_TYPE}
         </span>
       </div>

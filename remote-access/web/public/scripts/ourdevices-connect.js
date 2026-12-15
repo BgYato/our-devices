@@ -104,7 +104,8 @@
 
   // ---- Órdenes de Our Devices ----
   // Atajos permitidos (formato de MeshCentral: 0x01 Shift, 0x02 Alt, 0x08 Ctrl, 0x10 Win en el byte alto; tecla abajo).
-  var SHORTCUTS = [0x0A002E, 0x09001B, 0x100000, 0x10004C, 0x100044, 0x100045, 0x100052, 0x100049, 0x020009, 0x020073, 0x08001B, 0x00002C, 0x00001B];
+  var SHORTCUTS = [0x0A002E, 0x09001B, 0x100000, 0x10004C, 0x100044, 0x100045, 0x100052, 0x100049, 0x020009, 0x020073, 0x08001B, 0x00002C, 0x00001B, 0x00000D, 0x000009];
+  var ENTER = 0x00000D;
   var MAX_TYPE = 2000, MAX_CLIP = 65535;
   var CLIP_TAG = 7701; // etiqueta de nuestras peticiones de portapapeles: el agente la devuelve tal cual
   var hooked = false, clipSetPending = false;
@@ -145,9 +146,15 @@
     deskSendKeys();
   }
 
-  function typeText(text) {
-    if (typeof text !== 'string' || !text || text.length > MAX_TYPE || !connected() || typeof showDeskTypeEx !== 'function') return;
-    showDeskTypeEx(text);
+  /** Teclea el texto; cada salto de línea es un Enter, y con enter=true se pulsa Enter al terminar. */
+  function typeText(text, enter) {
+    if (typeof text !== 'string' || text.length > MAX_TYPE || !connected() || typeof showDeskTypeEx !== 'function') return;
+    if (!text && !enter) return;
+    var lines = text.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i]) { showDeskTypeEx(lines[i]); }
+      if (i < lines.length - 1 || enter === true) { sendShortcut(ENTER); }
+    }
   }
 
   function setRemoteClipboard(text) {
@@ -180,7 +187,7 @@
       switch (data.action) {
         case 'cad': if (typeof sendCAD === 'function') { sendCAD(); } break;
         case 'keys': sendShortcut(Number(data.code)); break;
-        case 'type': typeText(data.text); break;
+        case 'type': typeText(data.text, data.enter); break;
         case 'clipset': setRemoteClipboard(data.text); break;
         case 'clipget': getRemoteClipboard(); break;
         case 'control': setControl(data.enabled); break;
