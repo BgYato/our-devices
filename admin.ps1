@@ -16,6 +16,34 @@ function Invoke-Compose {
     }
 }
 
+function Test-RemoteAccessConfigured {
+    # MeshCentral (perfil remote-access) solo se construye si el .env lo configura.
+    return [bool](Get-EnvValue "MESHCENTRAL_HOSTNAME")
+}
+
+function Update-DockerServices {
+    # Reconstruye y actualiza los contenedores: base, backend y frontend, y MeshCentral si esta configurado.
+    # Devuelve $true si Docker Compose termino bien.
+    $composeArgs = @()
+    if (Test-RemoteAccessConfigured) {
+        Write-Host "MeshCentral configurado en .env: tambien se reconstruye."
+        $composeArgs += @("--profile", "remote-access", "up", "-d", "--build")
+    }
+    else {
+        $composeArgs += @("up", "-d", "--build", "db", "backend", "frontend")
+    }
+    Push-Location $root
+    try {
+        & docker compose @composeArgs | Out-Host
+        $ok = $LASTEXITCODE -eq 0
+        if (-not $ok) { Write-Warning "Docker Compose termino con codigo $LASTEXITCODE." }
+        return $ok
+    }
+    finally {
+        Pop-Location
+    }
+}
+
 function Test-PortInUse {
     param([int]$Port)
 
@@ -77,73 +105,145 @@ function Start-LocalDevelopment {
 
 function Build-DesktopClient {
     # Genera OurDevices.exe (carpeta y .zip) en our-devices-client\dist con build.py.
+    # Publicar = copiar la version a client-releases\ (la sirve el contenedor de la web en
+    # /downloads/client/): los equipos con OurDevices 1.3.0 o posterior se actualizan solos.
+    # Sin -Unattended pregunta si publicar. Devuelve $true si termino bien.
+    param([switch]$Unattended, [switch]$Publish, [string]$Notes = "")
+
     $clientPath = Join-Path $root "our-devices-client"
     $venvPython = Join-Path $clientPath "venv\Scripts\python.exe"
+
+    if (-not $Unattended) {
+        $answer = Read-Host "Publicar esta version para que los equipos se actualicen solos? (s/N)"
+        if ($answer -match '^[sSyY]') {
+            $Publish = $true
+            $Notes = Read-Host "Que cambio en esta version? (opcional, Enter para omitir)"
+        }
+    }
 
     Push-Location $clientPath
     try {
         if (-not (Test-Path $venvPython)) {
             Write-Host "Creando el entorno virtual del cliente..."
-            & python -m venv venv
-            if ($LASTEXITCODE -ne 0) { Write-Warning "No se pudo crear el entorno virtual (instala Python 3)."; return }
+            & python -m venv venv | Out-Host
+            if ($LASTEXITCODE -ne 0) { Write-Warning "No se pudo crear el entorno virtual (instala Python 3)."; return $false }
         }
         Write-Host "Instalando dependencias de empaquetado..."
-        & $venvPython -m pip install --quiet -r requirements-build.txt
-        if ($LASTEXITCODE -ne 0) { Write-Warning "No se pudieron instalar las dependencias."; return }
-        # Publicar = copiar la version a client-releases\ (la sirve el contenedor de la web en
-        # /downloads/client/): los equipos con OurDevices 1.3.0 o posterior se actualizan solos.
+        & $venvPython -m pip install --quiet -r requirements-build.txt | Out-Host
+        if ($LASTEXITCODE -ne 0) { Write-Warning "No se pudieron instalar las dependencias."; return $false }
         $buildArgs = @("build.py")
-        $answer = Read-Host "Publicar esta version para que los equipos se actualicen solos? (s/N)"
-        if ($answer -match '^[sSyY]') {
-            $notes = Read-Host "Que cambio en esta version? (opcional, Enter para omitir)"
+        if ($Publish) {
             $buildArgs += "--publish"
-            if ($notes) { $buildArgs += @("--notes", $notes) }
+            if ($Notes) { $buildArgs += @("--notes", $Notes) }
         }
-        & $venvPython @buildArgs
-        if ($LASTEXITCODE -eq 0) {
-            Start-Process explorer.exe (Join-Path $clientPath "dist")
-        }
-        else {
+        & $venvPython @buildArgs | Out-Host
+        if ($LASTEXITCODE -ne 0) {
             Write-Warning "El empaquetado fallo (codigo $LASTEXITCODE)."
+            return $false
         }
+        if (-not $Unattended) { Start-Process explorer.exe (Join-Path $clientPath "dist") }
+        return $true
     }
     finally {
         Pop-Location
     }
 }
 
-function Build-MobileApp {
-    # Compila la app movil en EAS con scripts/build.mjs (revisa, muestra la URL de la API y pide confirmar).
-    $mobilePath = Join-Path $root "our-devices-mobile"
+function Read-MobileOptions {
+    # Pregunta el perfil de EAS y si instalar por USB. Devuelve @{ Profile; Install }.
     Write-Host "Perfil: 1) preview (APK para usar)  2) development (APK con Metro)  3) production (AAB para Play Store)"
     $buildProfile = switch (Read-Host "Elige 1, 2 o 3 [1]") {
         "2" { "development" }
         "3" { "production" }
         default { "preview" }
     }
-    $buildArgs = @("run", "build:android", "--", $buildProfile)
+    $install = $false
     if ($buildProfile -ne "production") {
-        $install = Read-Host "Instalar en el telefono conectado por USB al terminar? (s/N)"
-        if ($install -match '^(s|si)$') { $buildArgs += "--install" }
+        $install = (Read-Host "Instalar en el telefono conectado por USB al terminar? (s/N)") -match '^(s|si)$'
     }
+    return @{ Profile = $buildProfile; Install = $install }
+}
+
+function Build-MobileApp {
+    # Compila la app movil en EAS con scripts/build.mjs (revisa, muestra la URL de la API y pide confirmar,
+    # salvo con -Unattended). Devuelve $true si termino bien.
+    param([hashtable]$Options, [switch]$Unattended)
+
+    $mobilePath = Join-Path $root "our-devices-mobile"
+    if (-not $Options) { $Options = Read-MobileOptions }
+    $buildArgs = @("run", "build:android", "--", $Options.Profile)
+    if ($Options.Install) { $buildArgs += "--install" }
+    if ($Unattended) { $buildArgs += "--yes" }
 
     Push-Location $mobilePath
     try {
         $dependenciesReady = Test-Path (Join-Path $mobilePath "node_modules")
         if ($dependenciesReady) {
-            & npm.cmd ls --depth=0 | Out-Null
+            & npm.cmd ls --depth=0 2>&1 | Out-Null
             $dependenciesReady = $LASTEXITCODE -eq 0
         }
         if (-not $dependenciesReady) {
             Write-Host "Instalando o restaurando dependencias de la app movil..."
-            & npm.cmd ci
-            if ($LASTEXITCODE -ne 0) { Write-Warning "npm ci fallo."; return }
+            & npm.cmd ci | Out-Host
+            if ($LASTEXITCODE -ne 0) { Write-Warning "npm ci fallo."; return $false }
         }
-        & npm.cmd @buildArgs
-        if ($LASTEXITCODE -ne 0) { Write-Warning "El build movil termino con codigo $LASTEXITCODE." }
+        & npm.cmd @buildArgs | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "El build movil termino con codigo $LASTEXITCODE."
+            return $false
+        }
+        return $true
     }
     finally {
         Pop-Location
+    }
+}
+
+function Build-Everything {
+    # Construye todo de una vez: primero todas las preguntas, luego cada paso sin interrupciones.
+    # Si un paso falla sigue con los demas, y al final muestra un resumen.
+    Write-Host "Construir TODO" -ForegroundColor Cyan
+    Write-Host "  1) Docker: base, backend y web$(if (Test-RemoteAccessConfigured) { ' + MeshCentral' })"
+    Write-Host "  2) Cliente de escritorio (OurDevices.exe)"
+    Write-Host "  3) App movil en EAS (opcional)"
+    Write-Host ""
+
+    $publish = (Read-Host "Publicar el cliente para que los equipos se actualicen solos? (s/N)") -match '^[sSyY]'
+    $notes = ""
+    if ($publish) { $notes = Read-Host "Que cambio en esta version del cliente? (opcional, Enter para omitir)" }
+    $mobile = $null
+    if ((Read-Host "Incluir la app movil (tarda varios minutos en la nube de Expo)? (s/N)") -match '^[sSyY]') {
+        $mobile = Read-MobileOptions
+    }
+    Write-Host ""
+    Write-Host "Listo: desde aqui no pregunta nada mas." -ForegroundColor Cyan
+
+    $results = @()
+    $steps = @(
+        @{ Name = "Docker"; Run = { Update-DockerServices } },
+        @{ Name = "Cliente de escritorio"; Run = { Build-DesktopClient -Unattended -Publish:$publish -Notes $notes } }
+    )
+    if ($mobile) { $steps += @{ Name = "App movil ($($mobile.Profile))"; Run = { Build-MobileApp -Options $mobile -Unattended } } }
+
+    foreach ($step in $steps) {
+        Write-Host ""
+        Write-Host "==== $($step.Name) ====" -ForegroundColor Cyan
+        $timer = [System.Diagnostics.Stopwatch]::StartNew()
+        $ok = $false
+        try { $ok = [bool](& $step.Run | Select-Object -Last 1) }
+        catch { Write-Warning $_.Exception.Message }
+        $timer.Stop()
+        $results += [pscustomobject]@{ Paso = $step.Name; Resultado = $(if ($ok) { "OK" } else { "FALLO" }); Tiempo = $timer.Elapsed.ToString("mm\:ss") }
+    }
+
+    Write-Host ""
+    Write-Host "==== Resumen ====" -ForegroundColor Cyan
+    foreach ($result in $results) {
+        $color = if ($result.Resultado -eq "OK") { "Green" } else { "Red" }
+        Write-Host ("  {0,-28} {1,-6} {2}" -f $result.Paso, $result.Resultado, $result.Tiempo) -ForegroundColor $color
+    }
+    if ($publish -and ($results | Where-Object { $_.Paso -eq "Cliente de escritorio" -and $_.Resultado -eq "OK" })) {
+        Write-Host "  Cliente publicado en client-releases\ (se sirve en /downloads/client/)."
     }
 }
 
@@ -154,13 +254,14 @@ function Show-Menu {
     Write-Host ""
     Write-Host " 1. Desarrollo local (MySQL de Windows + backend y frontend locales)"
     Write-Host " 2. Iniciar Docker (base + backend + frontend; frontend se conecta al tunel central)"
-    Write-Host " 3. Reconstruir y actualizar backend y frontend Docker"
+    Write-Host " 3. Reconstruir y actualizar Docker (backend, frontend y MeshCentral si esta configurado)"
     Write-Host " 4. Reiniciar contenedores Docker en ejecucion"
     Write-Host " 5. Ver estado de Docker"
     Write-Host " 6. Ver logs de un servicio Docker"
     Write-Host " 7. Detener contenedores OurDevices (conserva los datos)"
     Write-Host " 8. Empaquetar (y publicar) el cliente de escritorio (OurDevices.exe)"
     Write-Host " 9. Compilar la app movil con EAS (APK / AAB)"
+    Write-Host " T. Construir TODO (Docker + cliente de escritorio + app movil)"
     Write-Host " 0. Salir"
     Write-Host ""
 }
@@ -171,11 +272,15 @@ while ($true) {
 
     switch ($choice) {
         "9" {
-            Build-MobileApp
+            Build-MobileApp | Out-Null
             Read-Host "Presiona Enter para volver al menu" | Out-Null
         }
         "8" {
-            Build-DesktopClient
+            Build-DesktopClient | Out-Null
+            Read-Host "Presiona Enter para volver al menu" | Out-Null
+        }
+        { $_ -in @("T", "t") } {
+            Build-Everything
             Read-Host "Presiona Enter para volver al menu" | Out-Null
         }
         "1" {
@@ -187,7 +292,7 @@ while ($true) {
             Read-Host "Presiona Enter para volver al menu" | Out-Null
         }
         "3" {
-            Invoke-Compose -ComposeArguments @("up", "-d", "--build", "db", "backend", "frontend")
+            Update-DockerServices | Out-Null
             Read-Host "Presiona Enter para volver al menu" | Out-Null
         }
         "4" {
@@ -199,8 +304,8 @@ while ($true) {
             Read-Host "Presiona Enter para volver al menu" | Out-Null
         }
         "6" {
-            $service = Read-Host "Servicio (db, backend o frontend)"
-            if ($service -in @("db", "backend", "frontend")) {
+            $service = Read-Host "Servicio (db, backend, frontend o meshcentral)"
+            if ($service -in @("db", "backend", "frontend", "meshcentral")) {
                 Invoke-Compose -ComposeArguments @("logs", "--tail", "100", "-f", $service)
             }
             else {

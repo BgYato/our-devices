@@ -116,6 +116,8 @@ powershell -ExecutionPolicy Bypass -File .\admin.ps1
 
 La opción **Desarrollo local** abre ventanas separadas para el backend y el frontend. El backend toma `APP_ADMIN_EMAILS`, si existe, del `.env` de la raíz. El backend usa la conexión local que ya está en `our-devices-backend/src/main/resources/application.yml` (`localhost:3306`, base `our_devices`, usuario `root`); asegúrate de que tu MySQL de Windows esté iniciado y que las credenciales coincidan. El frontend usa `http://localhost:8080` como API y queda en `http://localhost:5173`. Este modo no usa ni modifica la base de datos del volumen Docker.
 
+La opción **T · Construir TODO** hace todas las preguntas al principio (publicar el cliente y sus notas, incluir la app móvil, perfil y si instalarla) y luego, sin interrupciones: reconstruye Docker (base, backend, web y MeshCentral si `MESHCENTRAL_HOSTNAME` está en `.env`), empaqueta el cliente de escritorio (y lo publica en `client-releases/` si lo pediste) y compila la app móvil en EAS. Si un paso falla sigue con los demás y al final muestra un resumen con el resultado y el tiempo de cada uno.
+
 Las demás opciones permiten iniciar, reconstruir, reiniciar, consultar logs o detener los contenedores de OurDevices. El túnel central se administra desde su propio proyecto y no se detiene desde este panel. Detener Docker conserva `mysql_data`; no uses `docker compose down -v` salvo que quieras borrar permanentemente la base de datos de Docker.
 
 ### 💻 Cliente de escritorio
