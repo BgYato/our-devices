@@ -142,17 +142,20 @@ QListWidget#deviceList {
     border: none;
     outline: none;
 }
+/* Sin padding: lo resta al widget de la fila (DeviceRow ya trae sus márgenes) y la aplastaba. */
 QListWidget#deviceList::item {
     border-bottom: 1px solid #1a2638;
     color: #94a3b8;
-    padding: 10px 4px;
+    padding: 0;
 }
-QWidget#deviceRow { background: transparent; }
+QWidget#deviceRow { background: transparent; border-radius: 8px; }
+QWidget#deviceRow:hover { background-color: #111b2b; }
 QWidget#deviceRow QLabel { background: transparent; }
 QLabel#rowTitle { color: #f1f5f9; font-weight: 600; }
 QLabel#rowCaption { color: #94a3b8; font-size: 12px; }
-QLabel#statusDot { border-radius: 5px; background-color: #64748b; }
-QLabel#statusDot[online="true"] { background-color: #34d399; }
+/* Con el prefijo de la fila: si no, «QWidget#deviceRow QLabel» (más específica) los dejaba transparentes. */
+QWidget#deviceRow QLabel#statusDot { border-radius: 5px; background-color: #64748b; }
+QWidget#deviceRow QLabel#statusDot[online="true"] { background-color: #34d399; }
 
 /* ---- Botones ---- */
 QPushButton {

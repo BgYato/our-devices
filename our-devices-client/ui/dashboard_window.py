@@ -12,7 +12,7 @@ import platform
 import socket
 from datetime import datetime
 
-from PyQt6.QtCore import Qt, QTimer, QUrl
+from PyQt6.QtCore import QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -127,11 +127,16 @@ class MetricTile(QFrame):
 
 
 class DeviceRow(QWidget):
-    """Fila de «Mis otros dispositivos»."""
+    """Fila de «Mis otros dispositivos». Pulsar en cualquier parte abre su detalle en la web."""
 
     def __init__(self, device: dict, on_open, on_connect):
         super().__init__()
         self.setObjectName("deviceRow")
+        # Sin esto, un QWidget simple ignora el fondo de la hoja de estilos (resaltado al pasar el ratón).
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Ver este dispositivo en la web")
+        self._open = lambda: on_open(device)
         online = _is_online(device)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 10, 10, 10)
@@ -168,6 +173,12 @@ class DeviceRow(QWidget):
         open_button.setCursor(Qt.CursorShape.PointingHandCursor)
         open_button.clicked.connect(lambda: on_open(device))
         layout.addWidget(open_button)
+
+    def mouseReleaseEvent(self, event):
+        # Los botones consumen su propio clic; aquí llegan los del resto de la fila.
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self._open()
+        super().mouseReleaseEvent(event)
 
 
 class DashboardWindow(QWidget):
@@ -359,7 +370,9 @@ class DashboardWindow(QWidget):
         title_row = QHBoxLayout()
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
-        self.this_name = _label(socket.gethostname(), "heroTitle")
+        # Con ajuste de línea: un nombre largo (p. ej. andresyate-ASUS-EXPERTBOOK-B1403CVA) parte en los
+        # guiones en vez de ensanchar el panel, sacar de la vista el estado y mostrar una barra horizontal.
+        self.this_name = _label(socket.gethostname(), "heroTitle", wrap=True)
         self.this_subtitle = _label("", "mutedText")
         title_box.addWidget(self.this_name)
         title_box.addWidget(self.this_subtitle)
@@ -857,6 +870,7 @@ class DashboardWindow(QWidget):
         item = QListWidgetItem(text)
         item.setFlags(Qt.ItemFlag.NoItemFlags)
         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        item.setSizeHint(QSize(0, 96))
         self.list.addItem(item)
 
     def _render_device_list(self):
@@ -885,8 +899,9 @@ class DashboardWindow(QWidget):
             return
         for device in visible:
             row = DeviceRow(device, self._open_device_in_web, self._connect_remote)
+            row.ensurePolished()  # aplica la hoja de estilos antes de medir (fuentes y paddings reales)
             item = QListWidgetItem()
-            item.setSizeHint(row.sizeHint())
+            item.setSizeHint(QSize(0, row.sizeHint().height() + 2))  # + el borde inferior del item
             item.setFlags(Qt.ItemFlag.ItemIsEnabled)
             self.list.addItem(item)
             self.list.setItemWidget(item, row)

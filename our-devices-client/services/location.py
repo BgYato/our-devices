@@ -30,8 +30,13 @@ class LocationService:
     @classmethod
     def request_access(cls) -> None:
         access_status, geolocator, _ = cls._geolocation_api()
+
+        async def request() -> Any:
+            # asyncio.run solo acepta corrutinas; la operación de Windows se puede esperar, pero no es una.
+            return await geolocator.request_access_async()
+
         try:
-            status = asyncio.run(geolocator.request_access_async())
+            status = asyncio.run(request())
         except Exception as error:
             raise LocationUnavailableError(
                 f"Windows no pudo solicitar el permiso de ubicación: {error}"
