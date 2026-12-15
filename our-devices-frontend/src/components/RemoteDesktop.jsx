@@ -12,9 +12,14 @@ const REMOTE_ORIGIN = (() => {
   }
 })();
 
+/** Si MeshCentral no informa del estado (script antiguo o bloqueado) en este tiempo, se muestra el iframe tal cual. */
+const REMOTE_STATUS_TIMEOUT_MS = 20000;
+
 /** Si el inicio de sesión no termina en este tiempo, se muestra lo que haya (p. ej. el aviso de Cuenta bgyato). */
 const SIGN_IN_TIMEOUT_MS = 12000;
 const REMOTE_AUTHED_KEY = "od:remote-authed";
+/** Pasos que se ven bajo la animación de carga. */
+const STEPS = ["Preparando", "Sesión", "Equipo", "Escritorio"];
 
 const errorMessage = (error) =>
   error?.response?.data?.description ||
@@ -59,9 +64,11 @@ function safeRemoteUrl(url) {
 }
 
 /**
- * MeshCentral dentro del iframe: oculta su cabecera, pie, barra lateral y botón atrás (1+4+16+32), pero
- * deja las pestañas y el título (Escritorio, Terminal, Archivos...) para que se vea qué equipo es.
- * odconnect=1 hace que nuestro scripts/custom.js de MeshCentral pulse "Conectar" al abrir el equipo.
+ * MeshCentral dentro del iframe: oculta su cabecera, pie, barra lateral y botón atrás (1+4+16+32).
+ * Nuestro script de MeshCentral (remote-access/web/public/scripts/ourdevices-connect.js) con:
+ *   odconnect=1  pulsa "Conectar" al abrir el equipo;
+ *   odkiosk=1    deja solo el escritorio (si no logra conectar, vuelve a la interfaz normal);
+ *   odparent     origen de esta web: le avisa del estado de la conexión y atiende Ctrl+Alt+Supr y reconectar.
  */
 const EMBED_HIDE_FLAGS = "53";
 
@@ -77,7 +84,8 @@ function meshDeviceUrl(url, { embed = false } = {}) {
   if (!MESH_ID.test(node)) return url.toString();
   const viewmode = url.searchParams.get("viewmode") || "11";
   const base = `${url.origin}/?gotonode=${node}&viewmode=${encodeURIComponent(viewmode)}`;
-  return embed ? `${base}&hide=${EMBED_HIDE_FLAGS}&odconnect=1` : base;
+  // Sin codificar: odparent es un origen (https://host), válido tal cual en la query.
+  return embed ? `${base}&hide=${EMBED_HIDE_FLAGS}&odconnect=1&odkiosk=1&odparent=${window.location.origin}` : base;
 }
 
 const toEmbedUrl = (url) => meshDeviceUrl(url, { embed: true });
@@ -100,6 +108,58 @@ export default function RemoteDesktop({ device, onClose }) {
   const pendingDeviceRedirect = useRef(false);
   const requestToken = useRef(0);
   const closeRef = useRef(null);
+  const iframeRef = useRef(null);
+  // Estado de la conexión que informa MeshCentral: idle | loading | connecting | connected | disconnected | failed | unknown
+  const [remote, setRemote] = useState({ state: "idle", reason: "" });
+  const remoteOrigin = (() => {
+    try {
+      return src ? new URL(src).origin : null;
+    } catch {
+      return null;
+    }
+  })();
+  const showingDevice = Boolean(src && src.includes("odconnect=1"));
+
+  // Mensajes de nuestro script de MeshCentral: solo del iframe y de su origen.
+  useEffect(() => {
+    const onMessage = (event) => {
+      if (!remoteOrigin || event.origin !== remoteOrigin) return;
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      const data = event.data;
+      if (!data || data.source !== "ourdevices-remote" || data.type !== "state") return;
+      setRemote({ state: String(data.state || ""), reason: typeof data.reason === "string" ? data.reason : "" });
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [remoteOrigin]);
+
+  // Cada carga del equipo empieza sin estado.
+  useEffect(() => {
+    setRemote({ state: "idle", reason: "" });
+  }, [src, attempt]);
+
+  // Si MeshCentral nunca informa (script antiguo), se deja ver el iframe para no tapar nada.
+  useEffect(() => {
+    if (phase !== "ready" || !showingDevice || remote.state !== "idle") return undefined;
+    const timer = setTimeout(() => setRemote((current) => (current.state === "idle" ? { state: "unknown", reason: "" } : current)), REMOTE_STATUS_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [phase, showingDevice, remote.state]);
+
+  const sendToRemote = useCallback(
+    (action) => {
+      if (!remoteOrigin) return;
+      iframeRef.current?.contentWindow?.postMessage({ source: "ourdevices", action }, remoteOrigin);
+    },
+    [remoteOrigin],
+  );
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.();
+      return;
+    }
+    iframeRef.current?.requestFullscreen?.().catch(() => {});
+  }, []);
 
   const openDeviceUrl = useCallback((url) => {
     markRemoteAuthed(url.origin);
@@ -208,6 +268,18 @@ export default function RemoteDesktop({ device, onClose }) {
   }, []);
 
   const name = getDeviceName(device);
+  const waitingForDesktop = phase === "ready" && showingDevice && ["idle", "loading", "connecting"].includes(remote.state);
+  const loadingText =
+    phase === "loading"
+      ? "Preparando el acceso remoto…"
+      : phase === "signin"
+        ? "Iniciando sesión en el acceso remoto…"
+        : phase === "opening" || waitingForDesktop
+          ? remote.state === "connecting"
+            ? "Conectando con el escritorio…"
+            : "Abriendo el equipo…"
+          : "";
+  const stepIndex = phase === "loading" ? 0 : phase === "signin" ? 1 : remote.state === "connecting" ? 3 : 2;
   const iframeKey = `${attempt}-${src?.endsWith("/auth-oidc") ? "auth" : "device"}`;
 
   return createPortal(
@@ -222,6 +294,25 @@ export default function RemoteDesktop({ device, onClose }) {
           <p className="truncate text-sm font-semibold text-slate-100">{name}</p>
           <p className="truncate text-[11px] text-slate-400">Acceso remoto</p>
         </div>
+        {remote.state === "connected" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => sendToRemote("cad")}
+              title="Envía Ctrl+Alt+Supr al equipo remoto"
+              className="hidden rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:bg-slate-800 sm:inline-block"
+            >
+              Ctrl+Alt+Supr
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:bg-slate-800"
+            >
+              Pantalla completa
+            </button>
+          </>
+        ) : null}
         <button
           type="button"
           onClick={() => {
@@ -252,6 +343,12 @@ export default function RemoteDesktop({ device, onClose }) {
         </button>
       </header>
 
+      {remote.state === "failed" ? (
+        <p className="border-b border-amber-900/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+          No se pudo conectar automáticamente{remote.reason ? ` (${remote.reason})` : ""}. Puedes pulsar «Conectar» abajo.
+        </p>
+      ) : null}
+
       {message && phase !== "error" ? (
         <p className="border-b border-amber-900/60 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">{message}</p>
       ) : null}
@@ -262,22 +359,47 @@ export default function RemoteDesktop({ device, onClose }) {
             key={iframeKey}
             title={`Escritorio remoto de ${name}`}
             src={src}
+            ref={iframeRef}
             onLoad={handleLoad}
             allow="clipboard-read; clipboard-write; fullscreen"
-            className="absolute inset-0 h-full w-full border-0 bg-white"
+            className="absolute inset-0 h-full w-full border-0 bg-black"
           />
         ) : null}
 
-        {phase === "loading" || phase === "signin" || phase === "opening" ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950 text-slate-300">
-            <span className="h-8 w-8 animate-spin rounded-full border-2 border-slate-600 border-t-blue-400" aria-hidden="true" />
-            <p className="text-sm">
-              {phase === "loading"
-                ? "Preparando el acceso remoto…"
-                : phase === "signin"
-                  ? "Iniciando sesión en el acceso remoto…"
-                  : "Abriendo el escritorio del equipo…"}
-            </p>
+        {loadingText ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-950 text-slate-300" role="status">
+            <div className="relative h-14 w-14" aria-hidden="true">
+              <span className="absolute inset-0 animate-ping rounded-full bg-blue-500/20" />
+              <span className="absolute inset-0 animate-spin rounded-full border-2 border-slate-700 border-t-blue-400" />
+            </div>
+            <p className="text-sm">{loadingText}</p>
+            <ol className="flex gap-2 text-[11px] text-slate-500" aria-hidden="true">
+              {STEPS.map((step, index) => (
+                <li key={step} className={index <= stepIndex ? "text-blue-300" : undefined}>
+                  {index > 0 ? "· " : ""}
+                  {step}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
+
+        {remote.state === "disconnected" && phase === "ready" ? (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/90 p-6">
+            <div className="max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 text-center">
+              <p className="text-base font-semibold text-slate-100">Se cerró la conexión con el escritorio</p>
+              <p className="mt-2 text-sm text-slate-400">El equipo puede haberse apagado, suspendido o rechazado la sesión.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setRemote({ state: "connecting", reason: "" });
+                  sendToRemote("connect");
+                }}
+                className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-500"
+              >
+                Reconectar
+              </button>
+            </div>
           </div>
         ) : null}
 
