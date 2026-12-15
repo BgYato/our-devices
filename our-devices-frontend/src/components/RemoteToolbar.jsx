@@ -75,7 +75,12 @@ export default function RemoteToolbar({ send, stats, remoteClipboard, clipboardS
         >
           {control ? "Controlando" : "Solo ver"}
         </button>
-        <button type="button" onClick={onFullscreen} className={`${buttonClass} ${idleClass}`}>
+        <button
+          type="button"
+          onClick={onFullscreen}
+          title="En Chrome y Edge, en pantalla completa Alt+Tab, Win y Esc van al equipo remoto. Para salir, mantén pulsado Esc."
+          className={`${buttonClass} ${idleClass}`}
+        >
           Pantalla completa
         </button>
 

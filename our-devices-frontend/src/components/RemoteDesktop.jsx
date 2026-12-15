@@ -171,12 +171,35 @@ export default function RemoteDesktop({ device, onClose }) {
     [remoteOrigin],
   );
 
-  const toggleFullscreen = useCallback(() => {
+  // Pantalla completa del escritorio. En Chrome/Edge además bloquea el teclado (Keyboard Lock): Alt+Tab, Win, Esc...
+  // llegan al equipo remoto en vez de a este. Solo lo permite la página principal, por eso se pide aquí y no en el
+  // iframe. Para salir hay que mantener Esc (lo indica el navegador).
+  const toggleFullscreen = useCallback(async () => {
     if (document.fullscreenElement) {
       document.exitFullscreen?.();
       return;
     }
-    iframeRef.current?.requestFullscreen?.().catch(() => {});
+    const frame = iframeRef.current;
+    if (!frame?.requestFullscreen) return;
+    try {
+      await frame.requestFullscreen({ navigationUI: "hide" });
+      await navigator.keyboard?.lock?.();
+    } catch {
+      // Sin pantalla completa o sin Keyboard Lock (Firefox, Safari): sigue funcionando, sin capturar esas teclas.
+    }
+    frame.focus();
+  }, []);
+
+  // Al salir de pantalla completa se suelta el teclado.
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) navigator.keyboard?.unlock?.();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      navigator.keyboard?.unlock?.();
+    };
   }, []);
 
   const openDeviceUrl = useCallback((url) => {
