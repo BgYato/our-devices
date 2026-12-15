@@ -14,6 +14,10 @@ export type Telemetry = {
   totalStorageMB: number | null;
   totalMemoryMB: number | null;
   networkType: string | null;
+  /** Solo con datos móviles (pueden faltar con un servidor anterior). */
+  cellularGeneration?: string | null;
+  cellularOperator?: string | null;
+  cellularSignalLevel?: number | null;
   wifiSsid: string | null;
   audioVolumePercent: number | null;
   audioMuted: boolean | null;

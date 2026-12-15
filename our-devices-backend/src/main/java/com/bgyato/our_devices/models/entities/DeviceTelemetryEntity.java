@@ -32,6 +32,11 @@ public class DeviceTelemetryEntity {
     private Long totalMemoryMB;
     @Column(length = 32)
     private String networkType;
+    @Column(length = 8)
+    private String cellularGeneration;
+    @Column(length = 64)
+    private String cellularOperator;
+    private Integer cellularSignalLevel;
     @Column(length = 128)
     private String wifiSsid;
     private Integer audioVolumePercent;

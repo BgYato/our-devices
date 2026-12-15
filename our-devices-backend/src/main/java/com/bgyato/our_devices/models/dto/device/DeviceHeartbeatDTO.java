@@ -6,6 +6,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -47,6 +48,17 @@ public class DeviceHeartbeatDTO {
 
     @Size(max = 32)
     private String networkType;
+
+    /** Solo con datos móviles: generación (2G-5G), operador e intensidad de señal (0-4). */
+    @Pattern(regexp = "^[2-5]G$")
+    private String cellularGeneration;
+
+    @Size(max = 64)
+    private String cellularOperator;
+
+    @Min(0)
+    @Max(4)
+    private Integer cellularSignalLevel;
 
     @Size(max = 128)
     private String wifiSsid;

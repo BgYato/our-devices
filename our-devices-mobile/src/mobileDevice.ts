@@ -6,7 +6,7 @@ import * as Network from "expo-network";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { ApiError, apiRequest } from "./api";
-import { getDeviceMetrics, isDeviceMetricsAvailable } from "../modules/device-metrics";
+import { getCellularInfo, getDeviceMetrics, isDeviceMetricsAvailable } from "../modules/device-metrics";
 import { PrivacyPreferences } from "./preferences";
 import { DeviceRecord, User } from "./types";
 
@@ -63,6 +63,21 @@ async function getNetworkType(): Promise<string | null> {
     console.warn("No se pudo consultar el tipo de red:", error);
     return null;
   }
+}
+
+/** Tipo de red y, con datos móviles, generación (4G/5G), operador e intensidad de señal (0-4). */
+async function getNetwork() {
+  const networkType = await getNetworkType();
+  const cellular =
+    networkType === Network.NetworkStateType.CELLULAR
+      ? await getCellularInfo()
+      : { operator: null, generation: null, signalLevel: null };
+  return {
+    networkType,
+    cellularGeneration: cellular.generation,
+    cellularOperator: cellular.operator,
+    cellularSignalLevel: cellular.signalLevel,
+  };
 }
 
 function getStorageCapacity(): {
@@ -184,7 +199,7 @@ export async function sendForegroundHeartbeat(
       totalStorageMB: storage.totalStorageMB,
       totalMemoryMB:
         Device.totalMemory != null ? Math.floor(Device.totalMemory / BYTES_PER_MB) : null,
-      networkType: await getNetworkType(),
+      ...(await getNetwork()),
       wifiSsid: systemMetrics.wifiSsid,
       wifiSsidSharingEnabled: canShareWifiSsid,
       audioVolumePercent: systemMetrics.audioVolumePercent,
@@ -215,7 +230,7 @@ export async function sendBackgroundHeartbeat(
     deviceToken,
     body: {
       ...(await getBattery()),
-      networkType: await getNetworkType(),
+      ...(await getNetwork()),
       latitude: location.latitude,
       longitude: location.longitude,
       locationAccuracyMeters: location.accuracyMeters,

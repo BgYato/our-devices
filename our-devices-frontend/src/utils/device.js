@@ -138,3 +138,20 @@ const NETWORK_NAMES = {
 };
 
 export const formatNetworkType = (type) => (type ? (NETWORK_NAMES[String(type).toUpperCase()] ?? type) : null);
+
+/**
+ * Red completa de la telemetría: "Wi-Fi · Casa" o "Datos móviles · 4G · Claro · señal 3/4".
+ * fallbackType se usa si no llega el tipo (dispositivos que solo envían el SSID).
+ */
+export const formatNetwork = (telemetry, fallbackType = null) => {
+  if (!telemetry) return null;
+  const type = formatNetworkType(telemetry.networkType) ?? (telemetry.wifiSsid ? fallbackType : null);
+  const parts = [
+    type,
+    telemetry.wifiSsid,
+    telemetry.cellularGeneration,
+    telemetry.cellularOperator,
+    telemetry.cellularSignalLevel != null ? `señal ${telemetry.cellularSignalLevel}/4` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+};

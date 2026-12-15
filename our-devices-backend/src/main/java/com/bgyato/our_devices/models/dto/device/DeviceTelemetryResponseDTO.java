@@ -29,4 +29,7 @@ public class DeviceTelemetryResponseDTO {
     private Instant capturedAt;
     private Boolean batteryCharging;
     private Integer batteryMinutesLeft;
+    private String cellularGeneration;
+    private String cellularOperator;
+    private Integer cellularSignalLevel;
 }

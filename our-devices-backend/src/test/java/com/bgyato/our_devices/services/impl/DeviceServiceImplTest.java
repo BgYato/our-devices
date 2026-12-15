@@ -243,6 +243,37 @@ class DeviceServiceImplTest {
     }
 
     @Test
+    void cellularDetailsAreKeptOnlyWhileOnMobileData() {
+        DeviceEntity device = deviceOwnedBy("owner-1");
+        DeviceTelemetryEntity stored = DeviceTelemetryEntity.builder().device(device).build();
+        when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));
+        when(telemetryRepository.findByDevice_Id("device-1")).thenReturn(Optional.of(stored));
+        when(deviceRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DeviceHeartbeatDTO cellular = new DeviceHeartbeatDTO();
+        cellular.setNetworkType("CELLULAR");
+        cellular.setCellularGeneration("5G");
+        cellular.setCellularOperator("  Claro ");
+        cellular.setCellularSignalLevel(3);
+        DevicesResponseDTO response = service.heartbeat(cellular, "device-1", "owner-1");
+
+        assertEquals("5G", response.getTelemetry().getCellularGeneration());
+        assertEquals("Claro", response.getTelemetry().getCellularOperator());
+        assertEquals(3, response.getTelemetry().getCellularSignalLevel());
+
+        // En segundo plano, al pasar a Wi-Fi, los datos móviles ya no aplican.
+        DeviceHeartbeatDTO wifi = new DeviceHeartbeatDTO();
+        wifi.setBackground(true);
+        wifi.setNetworkType("WIFI");
+        wifi.setCellularGeneration("4G");
+        service.heartbeat(wifi, "device-1", "owner-1");
+
+        assertNull(stored.getCellularGeneration());
+        assertNull(stored.getCellularOperator());
+        assertNull(stored.getCellularSignalLevel());
+    }
+
+    @Test
     void remoteAccessFollowsTheAgent() {
         DeviceEntity device = deviceOwnedBy("owner-1");
         when(deviceRepository.findByIdAndIsDeletedFalse("device-1")).thenReturn(Optional.of(device));

@@ -52,6 +52,20 @@ function getNetworkLabel(value: string | null | undefined): string {
   return value ? labels[value] || value : "Sin datos";
 }
 
+/** " · 4G · Claro · señal 3/4" con lo que se sepa de los datos móviles. */
+function cellularDetail(telemetry: {
+  cellularGeneration?: string | null;
+  cellularOperator?: string | null;
+  cellularSignalLevel?: number | null;
+}): string {
+  const parts = [
+    telemetry.cellularGeneration,
+    telemetry.cellularOperator,
+    telemetry.cellularSignalLevel != null ? `señal ${telemetry.cellularSignalLevel}/4` : null,
+  ].filter(Boolean);
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
+}
+
 type Presence = "online" | "background" | "offline";
 
 function getPresence(device: DeviceRecord): Presence {
@@ -159,6 +173,7 @@ function DeviceCard({ device }: { device: DeviceRecord }) {
           {telemetry?.networkType || telemetry?.wifiSsid ? (
             <Text style={styles.deviceData}>
               Red: {getNetworkLabel(telemetry.networkType)}
+              {cellularDetail(telemetry)}
               {telemetry.wifiSsid
                 ? ` · ${telemetry.wifiSsid}`
                 : telemetry.wifiSsidSharingEnabled

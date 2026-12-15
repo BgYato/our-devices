@@ -8,7 +8,7 @@ import useVisiblePolling from "../hooks/useVisiblePolling";
 import { getDeviceSpecs, getDevices } from "../service/deviceService";
 import {
   formatDateTime as formatDate,
-  formatNetworkType,
+  formatNetwork,
   formatRelative,
   formatPercent,
   formatStorage,
@@ -401,11 +401,7 @@ export default function DeviceLocation() {
                   <Info label="RAM total" value={formatStorage(telemetry?.totalMemoryMB)} />
                   <Info
                     label="Tipo de red"
-                    value={
-                      telemetry?.networkType
-                        ? `${formatNetworkType(telemetry.networkType)}${telemetry.wifiSsid ? ` · ${telemetry.wifiSsid}` : ""}`
-                        : null
-                    }
+                    value={telemetry?.networkType ? formatNetwork(telemetry) : null}
                   />
                   <Info
                     label="Volumen de audio"

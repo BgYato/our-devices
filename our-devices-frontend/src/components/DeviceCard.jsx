@@ -1,6 +1,6 @@
 import {
   formatDateTime,
-  formatNetworkType,
+  formatNetwork,
   formatRelative,
   formatPercent,
   getBatteryLevel,
@@ -29,9 +29,7 @@ function DeviceCard({ device, onShowLocation, onEdit, onDelete }) {
     telemetry?.networkType || telemetry?.wifiSsid
       ? {
           label: "Red",
-          value: [formatNetworkType(telemetry.networkType) || "Wi-Fi", telemetry.wifiSsid]
-            .filter(Boolean)
-            .join(" · "),
+          value: formatNetwork(telemetry, "Wi-Fi"),
         }
       : null,
   ].filter(Boolean).slice(0, 2);

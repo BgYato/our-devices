@@ -31,6 +31,8 @@ public class DeviceServiceImpl implements IDeviceService {
     static final String STATUS_ONLINE = "online";
     static final String STATUS_BACKGROUND = "background";
     static final String STATUS_OFFLINE = "offline";
+    /** Tipo de red que envía el móvil (expo-network) con datos móviles. */
+    static final String NETWORK_CELLULAR = "CELLULAR";
     private static final Set<String> DEVICE_TYPE_NAMES = Set.of("Escritorio", "Laptop", "Móvil");
 
     private final IDeviceRepository deviceRepository;
@@ -184,6 +186,7 @@ public class DeviceServiceImpl implements IDeviceService {
         telemetry.setTotalStorageMB(heartbeat.getTotalStorageMB());
         telemetry.setTotalMemoryMB(heartbeat.getTotalMemoryMB());
         telemetry.setNetworkType(heartbeat.getNetworkType());
+        applyCellular(telemetry, heartbeat);
         telemetry.setAudioVolumePercent(heartbeat.getAudioVolumePercent());
         telemetry.setAudioMuted(heartbeat.getAudioMuted());
         if (heartbeat.getWifiSsidSharingEnabled() != null) {
@@ -210,7 +213,20 @@ public class DeviceServiceImpl implements IDeviceService {
                 telemetry.setWifiSsid(null);
             }
             telemetry.setNetworkType(heartbeat.getNetworkType());
+            applyCellular(telemetry, heartbeat);
         }
+    }
+
+    /** Los datos móviles solo valen mientras el teléfono usa datos móviles; con otra red se borran. */
+    private void applyCellular(DeviceTelemetryEntity telemetry, DeviceHeartbeatDTO heartbeat) {
+        boolean cellular = NETWORK_CELLULAR.equalsIgnoreCase(heartbeat.getNetworkType());
+        telemetry.setCellularGeneration(cellular ? heartbeat.getCellularGeneration() : null);
+        telemetry.setCellularOperator(cellular ? blankToNull(heartbeat.getCellularOperator()) : null);
+        telemetry.setCellularSignalLevel(cellular ? heartbeat.getCellularSignalLevel() : null);
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private void applyLocation(DeviceTelemetryEntity telemetry, DeviceHeartbeatDTO heartbeat, Instant now) {
@@ -318,7 +334,10 @@ public class DeviceServiceImpl implements IDeviceService {
                         device.getTelemetry().getLocationSharingEnabled(),
                         device.getTelemetry().getCapturedAt(),
                         device.getTelemetry().getBatteryCharging(),
-                        device.getTelemetry().getBatteryMinutesLeft());
+                        device.getTelemetry().getBatteryMinutesLeft(),
+                        device.getTelemetry().getCellularGeneration(),
+                        device.getTelemetry().getCellularOperator(),
+                        device.getTelemetry().getCellularSignalLevel());
 
         return new DevicesResponseDTO(
                 device.getId(),
