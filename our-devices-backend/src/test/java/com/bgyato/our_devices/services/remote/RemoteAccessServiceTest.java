@@ -106,7 +106,8 @@ class RemoteAccessServiceTest {
         RemoteAccessService.RemoteSession remote = service.sessionFor("d1", "u1");
 
         assertFalse(remote.needsLogin());
-        assertEquals("https://remote.example/?gotonode=N%241%40&viewmode=11", remote.url());
+        // Tal cual: MeshCentral ignora gotonode si lleva "%" (y abre el escritorio sin equipo).
+        assertEquals("https://remote.example/?gotonode=N$1@&viewmode=11", remote.url());
     }
 
     @Test

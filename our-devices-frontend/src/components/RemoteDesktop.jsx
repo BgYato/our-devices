@@ -58,14 +58,29 @@ function safeRemoteUrl(url) {
   }
 }
 
-/** Parámetros de MeshCentral para ocultar barra superior, pestañas, pie, título, barra lateral y botón atrás (1+2+4+8+16+32). */
-const EMBED_HIDE_FLAGS = "63";
+/**
+ * MeshCentral dentro del iframe: oculta su cabecera, pie, barra lateral y botón atrás (1+4+16+32), pero
+ * deja las pestañas y el título (Escritorio, Terminal, Archivos...) para que se vea qué equipo es.
+ * odconnect=1 hace que nuestro scripts/custom.js de MeshCentral pulse "Conectar" al abrir el equipo.
+ */
+const EMBED_HIDE_FLAGS = "53";
 
-function toEmbedUrl(url) {
-  const embedded = new URL(url.toString());
-  embedded.searchParams.set("hide", EMBED_HIDE_FLAGS);
-  return embedded.toString();
+/** Ids de MeshCentral: base64 con @ y $ en lugar de + y /. */
+const MESH_ID = /^[A-Za-z0-9@$]+$/;
+
+/**
+ * URL del equipo en MeshCentral, armada a mano: MeshCentral descarta cualquier parámetro que lleve "%",
+ * y URLSearchParams codifica @ y $ (%40, %24), con lo que se abría el escritorio sin ningún equipo.
+ */
+function meshDeviceUrl(url, { embed = false } = {}) {
+  const node = url.searchParams.get("gotonode") || "";
+  if (!MESH_ID.test(node)) return url.toString();
+  const viewmode = url.searchParams.get("viewmode") || "11";
+  const base = `${url.origin}/?gotonode=${node}&viewmode=${encodeURIComponent(viewmode)}`;
+  return embed ? `${base}&hide=${EMBED_HIDE_FLAGS}&odconnect=1` : base;
 }
+
+const toEmbedUrl = (url) => meshDeviceUrl(url, { embed: true });
 
 /**
  * Escritorio remoto del equipo dentro de Our Devices (MeshCentral en un iframe).
@@ -89,7 +104,7 @@ export default function RemoteDesktop({ device, onClose }) {
   const openDeviceUrl = useCallback((url) => {
     markRemoteAuthed(url.origin);
     setMessage("");
-    setDeviceUrl(url.toString());
+    setDeviceUrl(meshDeviceUrl(url));
     setSrc(toEmbedUrl(url));
     setPhase("opening");
   }, []);
@@ -111,7 +126,7 @@ export default function RemoteDesktop({ device, onClose }) {
           return;
         }
         session.current = data;
-        const target = data.needsLogin ? null : url.toString();
+        const target = data.needsLogin ? null : meshDeviceUrl(url);
         setDeviceUrl(target);
         if (target && isRemoteAuthed(url.origin)) {
           setSrc(toEmbedUrl(url));

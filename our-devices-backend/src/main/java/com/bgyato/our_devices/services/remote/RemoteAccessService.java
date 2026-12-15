@@ -37,6 +37,8 @@ public class RemoteAccessService {
      * archivos, consola, encender, desinstalar el agente...) sin editar el grupo, gestionar
      * usuarios, compartir con invitados ni usar los archivos del servidor.
      */
+    /** Ids de MeshCentral (base64 con @ y $ en lugar de + y /): van tal cual en la URL. */
+    private static final java.util.regex.Pattern MESH_ID = java.util.regex.Pattern.compile("^[A-Za-z0-9@$]+$");
     static final long OWNER_RIGHTS = 4L | 8 | 16 | 64 | 128 | 16384 | 32768 | 131072 | 262144 | 1048576;
 
     private final MeshCentralClient meshCentral;
@@ -81,8 +83,12 @@ public class RemoteAccessService {
                         "Este equipo aún no aparece en el acceso remoto: activa el acceso remoto en su cliente "
                                 + "de Our Devices y espera a que el agente se conecte.");
             }
-            return new RemoteSession(meshCentral.publicUrl() + "/?gotonode="
-                    + URLEncoder.encode(shortId(nodeId), StandardCharsets.UTF_8) + "&viewmode=11", false, null);
+            String node = shortId(nodeId);
+            // Sin codificar: MeshCentral descarta los parámetros de la URL que llevan "%" (los ids traen @ y $).
+            if (!MESH_ID.matcher(node).matches()) {
+                throw new MeshCentralException("MeshCentral devolvió un identificador de equipo inesperado.");
+            }
+            return new RemoteSession(meshCentral.publicUrl() + "/?gotonode=" + node + "&viewmode=11", false, null);
         }
     }
 
