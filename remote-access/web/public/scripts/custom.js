@@ -8,17 +8,30 @@
   try { params = new URLSearchParams(window.location.search); } catch (e) { return; }
   if (params.get('odconnect') !== '1') return;
 
-  var attempts = 0;
+  var TICK_MS = 500;
+  var MAX_TICKS = 120;   // 60 s esperando a que el equipo y su agente estén listos
+  var MAX_CALLS = 6;     // intentos de conexión si MeshCentral aún no la acepta
+  var ticks = 0, calls = 0, lastReason = '';
+
+  function log(reason) {
+    if (reason !== lastReason) { lastReason = reason; try { console.info('[Our Devices] Conexión automática: ' + reason); } catch (e) { } }
+  }
+
   var timer = setInterval(function () {
-    attempts += 1;
-    if (attempts > 60) { clearInterval(timer); return; } // 30 s: el agente no está o no admite escritorio
+    ticks += 1;
+    if (ticks > MAX_TICKS) { clearInterval(timer); log('se agotó la espera (' + lastReason + ')'); return; }
     try {
       // Variables y funciones globales de la página del equipo de MeshCentral (default.handlebars).
-      if (typeof xxcurrentView === 'undefined' || xxcurrentView !== 11 || !currentNode) return;
+      if (typeof desktop !== 'undefined' && desktop != null) { clearInterval(timer); log('conectando'); return; }
+      if (typeof xxcurrentView === 'undefined' || typeof connectDesktop !== 'function') { log('la página no ha cargado'); return; }
+      if (xxcurrentView !== 11 || !currentNode) { log('esperando el equipo'); return; }
+      if (typeof xxdialogMode !== 'undefined' && xxdialogMode) { log('hay un diálogo abierto'); return; }
       var button = document.getElementById('connectbutton1');
-      if (!button || button.disabled || typeof connectDesktop !== 'function') return;
-      clearInterval(timer);
+      if (!button || button.disabled || button.offsetParent === null) { log('el botón Conectar no está disponible (¿agente desconectado?)'); return; }
+      if (calls >= MAX_CALLS) { clearInterval(timer); log('MeshCentral no inició la conexión'); return; }
+      calls += 1;
+      log('pulsando Conectar (intento ' + calls + ')');
       connectDesktop(null, 1);
-    } catch (e) { /* la página aún no terminó de cargar */ }
-  }, 500);
+    } catch (e) { log('error: ' + e.message); }
+  }, TICK_MS);
 })();
