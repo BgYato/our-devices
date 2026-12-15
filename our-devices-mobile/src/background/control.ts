@@ -1,6 +1,7 @@
 import * as BackgroundTask from "expo-background-task";
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
+import { Platform } from "react-native";
 import { apiRequest } from "../api";
 import { BackgroundMode } from "../preferences";
 import {
@@ -14,7 +15,13 @@ import {
 
 /** Android: cada 15 min es el mínimo; el sistema puede retrasarlo (Doze, batería baja). */
 const KEEPALIVE_INTERVAL_MINUTES = 15;
-const LOCATION_DISTANCE_METERS = 200;
+/**
+ * Android: sin filtro de distancia, para que llegue una posición cada LOCATION_INTERVAL_MS aunque el
+ * teléfono esté quieto; tasks.ts decide si reportarla (si se movió 200 m o cada 15 min). Así el modo
+ * ubicación no depende de la tarea periódica, que el sistema puede retrasar o cancelar.
+ * iOS entrega ubicaciones continuas en segundo plano: ahí sí se filtra por distancia.
+ */
+const LOCATION_DISTANCE_METERS = Platform.OS === "android" ? 0 : 200;
 const LOCATION_INTERVAL_MS = 5 * 60_000;
 
 export async function stopBackgroundWork(): Promise<void> {

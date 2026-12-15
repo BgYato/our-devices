@@ -54,13 +54,25 @@ const BACKGROUND_OPTIONS: {
     mode: "location",
     title: "Ubicación en segundo plano",
     description:
-      "Además del modo ahorro, envía la ubicación aproximada cuando el teléfono se mueve unos 200 m. Requiere «Compartir ubicación» y el permiso «Permitir todo el tiempo».",
+      "Además del modo ahorro, envía la ubicación aproximada cada 15 minutos y cuando el teléfono se mueve unos 200 m. Requiere «Compartir ubicación» y el permiso «Permitir todo el tiempo».",
     cost:
       Platform.OS === "android"
         ? "Consumo bajo o medio · notificación fija"
         : "Consumo bajo o medio",
   },
 ];
+
+/**
+ * Abre la lista de optimización de batería de Android (allí se elige «Sin restricciones» para la app).
+ * Si el teléfono no tiene esa pantalla, abre los ajustes de la app.
+ */
+async function openBatterySettings() {
+  try {
+    await Linking.sendIntent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS");
+  } catch {
+    await Linking.openSettings();
+  }
+}
 
 function errorText(error: unknown, fallback: string) {
   return error instanceof Error ? `${fallback}: ${error.message}` : `${fallback}.`;
@@ -363,6 +375,23 @@ export default function SettingsRoute() {
               >
                 <Text style={styles.settingsLinkText}>Abrir ajustes del teléfono</Text>
               </Pressable>
+            ) : null}
+            {Platform.OS === "android" && preferences.backgroundMode !== "off" ? (
+              <View style={styles.infoCard}>
+                <Text style={styles.infoTitle}>Si deja de reportar al cerrar la app</Text>
+                <Text style={styles.infoDescription}>
+                  El ahorro de batería de Android puede detener OurDevices al quitarla de recientes. Busca
+                  OurDevices en la lista y elige «Sin restricciones» o «No optimizar». En Xiaomi activa
+                  también «Inicio automático»; en Samsung, quítala de «Aplicaciones en suspensión».
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void openBatterySettings()}
+                  style={styles.settingsLink}
+                >
+                  <Text style={styles.settingsLinkText}>Abrir ajustes de batería</Text>
+                </Pressable>
+              </View>
             ) : null}
           </>
         )}

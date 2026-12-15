@@ -439,7 +439,7 @@ export default function DashboardRoute() {
             ? "Al minimizar la app, el teléfono aparece como desconectado. Puedes mantenerlo activo en segundo plano desde Ajustes."
             : backgroundMode === "saver"
               ? "Segundo plano en modo ahorro: el sistema envía batería y red cada 15 minutos o más."
-              : "Segundo plano con ubicación: el teléfono reporta al moverse unos 200 m y cada 15 minutos o más."}
+              : "Segundo plano con ubicación: el teléfono reporta su ubicación cada 15 minutos y al moverse unos 200 m."}
         </Text>
       </ScrollView>
     </View>
